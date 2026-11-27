@@ -62,6 +62,11 @@ def check(name: str, ok: bool, detail: str = "") -> bool:
     return bool(ok)
 
 
+class DummySignal:
+    def connect(self, callback):
+        pass
+
+
 # ---------------------------------------------------------------- 假内核
 class FakeEngine:
     """只回答这条链会问的东西：running / expand / begin_start / poll_start / open_files。
@@ -84,6 +89,13 @@ class FakeEngine:
         self.expand_calls = 0
         self.last_expand_truncated = False
         self.last_expand_count = 0
+        self.props = {"path": "", "duration": 0, "pause": True,
+                      "volume": 100, "mute": False, "speed": 1.0,
+                      "shuffle": False, "loop-file": "no",
+                      "loop-playlist": "no"}
+        self.save_calls = 0
+        self.restore_calls = []
+        self.sig_recent_changed = DummySignal()
 
     def expand(self, path: str) -> list[str]:
         return MpvPlayer.expand(self, path)
@@ -113,10 +125,25 @@ class FakeEngine:
         self.subs.append(path)
 
     def prop(self, name: str, default=None):
-        return {"path": "", "duration": 0, "pause": True,
-                "volume": 100, "mute": False, "speed": 1.0,
-                "shuffle": False, "loop-file": "no",
-                "loop-playlist": "no"}.get(name, default)
+        return self.props.get(name, default)
+
+    def save_session(self):
+        self.save_calls += 1
+        return True
+
+    def save_session_async(self):
+        self.save_calls += 1
+        return True
+
+    def flush_session(self, timeout=2.5):
+        return True
+
+    def load_session(self):
+        return None
+
+    def restore_session(self, snapshot):
+        self.restore_calls.append(snapshot)
+        return True
 
     def quit(self) -> None:
         self.quit_calls += 1
@@ -339,6 +366,29 @@ def run_cancel_case(mutate=None) -> dict:
             "opens": list(fake.opens),
             "mut": proof,
         }
+    finally:
+        drop(w, fake)
+
+
+def run_session_save_case() -> dict:
+    w, fake = fresh()
+    try:
+        fake.props.update({"path": VID, "duration": 100.0})
+        w._next_session_save = 0.0
+        w._track_position(12.0)
+        return {"save_calls": fake.save_calls}
+    finally:
+        drop(w, fake)
+
+
+def run_pending_restore_case() -> dict:
+    w, fake = fresh()
+    try:
+        snapshot = {"files": [VID], "index": 0, "position": 12.0}
+        w._pending_session = snapshot
+        fake.states = ["ok"]
+        w._poll_engine_start()
+        return {"restored": list(fake.restore_calls), "pending": w._pending_session}
     finally:
         drop(w, fake)
 
@@ -759,6 +809,15 @@ def main() -> int:
     src_bad = judge_close_source(inspect.getsource(mw.MainWindow.closeEvent))
     check("closeEvent 接了 _cancel_pending_open，且排在 player.quit() 之前",
           not src_bad, "；".join(src_bad[:3]))
+
+    saved = run_session_save_case()
+    check("播放位置推进时定期保存完整会话", saved["save_calls"] == 1,
+          f"save_calls={saved['save_calls']}")
+
+    restored = run_pending_restore_case()
+    check("内核就绪后恢复待处理会话且只恢复一次",
+          len(restored["restored"]) == 1 and restored["pending"] is None,
+          f"restored={len(restored['restored'])} pending={restored['pending']}")
     return report()
 
 

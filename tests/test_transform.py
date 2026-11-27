@@ -1296,8 +1296,8 @@ def main() -> int:
 
     for k, v in STARTUP_CFG.items():
         cfg[k] = v
-    want_args = transform.startup_args(cfg)
-    chain0 = transform.build_chain(cfg)
+    want_args = transform.startup_args(cfg, ten_bit=True)
+    chain0 = transform.build_chain(cfg, ten_bit=True)
     p = MpvPlayer(cfg)
     sh = None
     try:

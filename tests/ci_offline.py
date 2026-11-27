@@ -55,6 +55,20 @@ SUITE = [
     "test_ui_polish.py",        # 窄窗控制条与按钮态（offscreen）
     "test_fs_chrome_offline.py",# 全屏 chrome 状态机
     "test_engine_async.py",     # 内核启动排队/失败告知（假内核）
+    "test_start_finish_async.py", # 慢 observe 不阻塞 GUI 轮询
+    "test_session_recovery.py", # 完整队列/位置会话快照与看门狗恢复
+    "test_config_validation.py",# 坏配置回退与诊断
+    "test_accessibility.py",   # 键盘焦点/可访问名称/快捷键让路
+    "test_process_hardening.py", # 启动回滚/Job 告警/GIF 取消竞态
+    "test_hdr_pipeline.py",     # 10-bit 滤镜链与解码错误上报
+    "test_queue_workflow.py",  # 最近播放/队列撤销/键盘排序
+    "test_subtitle_chapter.py", # 字幕正文/章节搜索跳转
+    "test_library_metadata.py", # 媒体元数据/组合筛选/缓存键
+    "test_artifact_metadata.py", # SBOM/发布校验和
+    "test_runtime_bundle.py",  # 发布 ZIP 安全提取运行时
+    "test_leak_scan_worktree.py", # 链接工作树只扫 git 跟踪文件
+    "test_ipc_protocol_boundaries.py", # IPC 协议/断线/启动生命周期
+    "test_winpipe_lifecycle.py", # WinPipe 句柄与取消结算生命周期
 ]
 
 # probe：需要真实 mpv / 真 ffmpeg / 真屏幕像素，只在本地按需跑，不进 CI。

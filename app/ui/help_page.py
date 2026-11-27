@@ -26,7 +26,7 @@ GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("音量与声音", ("vol_up", "vol_down", "mute", "tone_cycle", "eq_reset",
                     "menu_audio", "menu_device")),
     ("字幕", ("sub_delay_down", "sub_delay_up", "sub_size_down", "sub_size_up",
-              "menu_sub")),
+              "menu_sub", "subtitle_chapter")),
     ("画面与变换", ("rotate_cycle", "aspect_cycle", "crop_cycle", "keepaspect_toggle",
                     "panscan_toggle", "mirror_h_toggle", "mirror_v_toggle",
                     "transform_reset")),
@@ -35,7 +35,7 @@ GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
                     "toggle_library", "toggle_tweak", "toggle_transform",
                     "toggle_stats", "always_on_top", "quit")),
     ("文件与工具", ("open_files", "open_dir", "media_info", "keymap_edit",
-                    "sleep_timer", "settings", "help_keys")),
+                    "sleep_timer", "settings", "help_keys", "undo_queue")),
 )
 OTHER = "其他"
 
@@ -216,7 +216,7 @@ def help_dialog_class():
             foot = QHBoxLayout()
             foot.addStretch(1)
             self.btn_close = QPushButton("关闭", self)
-            self.btn_close.setFocusPolicy(Qt.NoFocus)
+            self.btn_close.setFocusPolicy(Qt.StrongFocus)
             self.btn_close.clicked.connect(self.accept)
             foot.addWidget(self.btn_close)
             lay.addLayout(foot)

@@ -37,8 +37,10 @@ from .keymap_dialog import KeymapDialog
 from .playlist_panel import PlaylistPanel
 from .scrubber import fmt_time
 from .settings_dialog import INT_RANGE, SettingsDialog
+from . import shortcut_guard
 from .sleep_timer import SleepDialog, SleepTimer
 from .stats_panel import StatsPanel
+from .subtitle_chapter_dialog import SubtitleChapterDialog
 from .title_bar import TitleBar
 from .transform_panel import TransformPanel
 from .tweak_panel import TweakPanel
@@ -242,6 +244,7 @@ class MainWindow(QWidget):
 
         self.player = MpvPlayer(cfg, self)
         self._files = list(files or [])
+        self._pending_session = self.player.load_session() if not self._files else None
         self._fs = False
         # 窗口置顶：配置是唯一事实，`_apply_topmost` 负责把它摆成 Z 序。
         # 不走 Qt 的 WindowStaysOnTopHint——那会重建顶层 HWND，挂在上面的 mpv 子窗口
@@ -254,6 +257,7 @@ class MainWindow(QWidget):
         self._drag_scrub = False
         self._last_pos = 0.0
         self._next_save = 0.0
+        self._next_session_save = 0.0
         self._installed = False
         self._lib_scanned = False
         # 上一次键位落定时重画了几处提示（按键提示行 + 悬停提示），给判据核"刷新不是空转"。
@@ -293,10 +297,10 @@ class MainWindow(QWidget):
         # ---- 侧栏：一个槽位六页（播放列表 / 媒体库 / 调节 / 画面 / 均衡器 / 统计），顶部页签切换 ----
         self.panel = PlaylistPanel(self.player, self, cfg)
         self.panel.sig_play_index.connect(self.player.goto_index)
-        self.panel.sig_remove_index.connect(self.player.remove_index)
+        self.panel.sig_remove_index.connect(self._remove_playlist_index)
         self.panel.sig_remove_rows.connect(self._remove_playlist_rows)
         self.panel.sig_move_steps.connect(self._apply_playlist_moves)
-        self.panel.sig_clear.connect(self.player.clear_playlist)
+        self.panel.sig_clear.connect(self._clear_playlist)
         self.panel.sig_add_paths.connect(self.add_to_playlist)
         self.panel.sig_shuffle_toggle.connect(self._on_panel_shuffle)
 
@@ -306,7 +310,9 @@ class MainWindow(QWidget):
                                [str(r) for r in (cfg["library_roots"] or [])], parent=self)
         self.lib_panel = LibraryPanel(self.library, self.posters, cfg, self)
         self.lib_panel.sig_play_path.connect(lambda p: self.add_paths([p]))
+        self.lib_panel.sig_play_from_start.connect(self._play_from_start)
         self.lib_panel.sig_play_list.connect(self.add_paths)
+        self.lib_panel.sig_clear_progress.connect(self._clear_progress)
         self.lib_panel.sig_refresh.connect(lambda: self.library.refresh(force=True))
         self.lib_panel.sig_add_root.connect(self._lib_add_root)
         self.lib_panel.sig_remove_root.connect(self._lib_remove_root)
@@ -345,6 +351,7 @@ class MainWindow(QWidget):
         # 连拍用一个常驻 QTimer + 剩余张数，不是一发一张地堆 singleShot（那样取消不了）。
         self.gif = GifStore(cfgmod.FFMPEG_EXE, self)
         self.gif_dlg: GifDialog | None = None
+        self.sub_chapter_dlg: SubtitleChapterDialog | None = None
         self._burst_left = 0
         self._burst_timer = QTimer(self)
         self._burst_timer.setSingleShot(True)
@@ -402,7 +409,7 @@ class MainWindow(QWidget):
             b.setText(label)
             form_rows.bind_key_tip(b, cfg, tip, self.tab_actions[i])
             b.setCheckable(True)
-            b.setFocusPolicy(Qt.NoFocus)
+            b.setFocusPolicy(Qt.StrongFocus)
             b.clicked.connect(lambda _c=False, k=i: self._sidebar_page(k))
             self.tab_btns.append(b)
         # 这里不往布局里摆：摆哪一排是 `_place_tab_rows` 的活，而它由下面第一句
@@ -454,10 +461,12 @@ class MainWindow(QWidget):
         # ---- 引擎信号 → 界面 ----
         self.player.sig_title.connect(self._on_title)
         self.player.sig_file_loaded.connect(self._on_file_loaded)
+        self.player.sig_recent_changed.connect(self._on_recent_changed)
         self.player.sig_duration.connect(self._on_duration)
         self.player.sig_time.connect(self._track_position)
         self.player.sig_log.connect(self._on_engine_log)
         self.player.sig_died.connect(self._on_engine_died)
+        self.player.sig_playback_error.connect(self._on_playback_error)
         self.player.sig_saved.connect(self._on_saved)
         self.player.sig_eof.connect(self._on_eof)
         self.player.sig_playlist.connect(self._on_playlist)
@@ -490,11 +499,13 @@ class MainWindow(QWidget):
         self._engine_timer.setInterval(40)
         self._engine_timer.timeout.connect(self._poll_engine_start)
         self._pending_open: list[tuple[list[str], list[str], bool]] = []
+        self._queue_undo: dict | None = None
 
         self.chrome = Chrome(self)
         self.chrome.on_dpi_changed = self._on_dpi_changed
         self._restore_geometry()
         self._install_shortcuts()
+        shortcut_guard.install()
 
     # ================= 启动与生命周期 =================
     def showEvent(self, ev):
@@ -517,9 +528,12 @@ class MainWindow(QWidget):
             # 普通态：边框样式是 show 时才加到 HWND 上的，规划值必须在边框落定后再落一次，
             # 否则 Windows 会把窗口再撑大一圈（真机 150% DPI 实测 +15×+37 逻辑像素）。
             self._settle_timer.start()
-        if self._files:
-            files, self._files = self._files, []
-            QTimer.singleShot(0, lambda: self.add_paths(files))
+        if self._files or self._pending_session:
+            if self._files:
+                files, self._files = self._files, []
+                QTimer.singleShot(0, lambda: self.add_paths(files))
+            else:
+                QTimer.singleShot(0, self._begin_engine)
         if self.library.roots and not self.library.items() and not self._lib_scanned:
             # 延迟一点起扫：开机那 1 秒属于窗口/内核装配，媒体库探测（每个文件一次
             # ffmpeg）挤在同一时刻会把首帧拖慢，而它晚两秒没人会察觉。
@@ -728,6 +742,13 @@ class MainWindow(QWidget):
             self._engine_failed("播放内核没能启动：原话在 data\\logs\\mpv.log")
             return
         self.video.refit()
+        if self._pending_session is not None:
+            snapshot, self._pending_session = self._pending_session, None
+            if self.player.restore_session(snapshot):
+                self.video.set_empty(False)
+                self.empty.set_notice("")
+                self.empty.setVisible(False)
+                return
         queue, self._pending_open = self._pending_open, []
         for files, subs, replace in queue:
             self._open_files_now(files, subs, replace)
@@ -824,6 +845,8 @@ class MainWindow(QWidget):
                                        float(self.player.prop("duration", 0) or 0))
         if self.player.running:
             self._remember_playback_state()
+        if not self.player.flush_session():
+            print("[session] 关闭前会话存档未落盘：磁盘/权限可能不足", file=sys.stderr)
         self.cfg.save()
         win32.keep_awake(False)
         self.chrome.uninstall()
@@ -923,6 +946,12 @@ class MainWindow(QWidget):
         dlg.install_owner_keys(self.key_rows, self.dispatch)
 
     def dispatch(self, action: str) -> None:
+        if action == "undo_queue":
+            self._undo_queue()
+            return
+        if action == "subtitle_chapter":
+            self._open_subtitle_chapter()
+            return
         b = self.bar
         t = self.tweak_panel
         g = self.transform_panel
@@ -1710,6 +1739,17 @@ class MainWindow(QWidget):
                 "ab": p.ab_range(),
                 "sub": gifmod.sub_file_of(tracks)}
 
+    def _open_subtitle_chapter(self) -> None:
+        if self.sub_chapter_dlg is None:
+            self.sub_chapter_dlg = SubtitleChapterDialog(self.player, self)
+            self.player.sig_file_loaded.connect(self.sub_chapter_dlg.refresh_data)
+            self.player.sig_tracks.connect(lambda _rows: self.sub_chapter_dlg.refresh_data())
+            self.player.sig_chapters.connect(lambda _rows: self.sub_chapter_dlg.refresh_data())
+        self.sub_chapter_dlg.refresh_data()
+        self.sub_chapter_dlg.show()
+        self.sub_chapter_dlg.raise_()
+        self.sub_chapter_dlg.activateWindow()
+
     def _open_gif(self) -> None:
         if self.gif_dlg is None:
             self.gif_dlg = GifDialog(self.cfg, self.gif_state, self)
@@ -1809,6 +1849,18 @@ class MainWindow(QWidget):
     def _lib_forget(self, path: str) -> None:
         self.library.forget(path)
         self.lib_panel.set_items(self.library.items())
+
+    def _clear_progress(self, path: str) -> None:
+        if self.cfg.clear_position(path):
+            self.lib_panel._rebuild()
+            self._osd("已清除观看进度")
+        else:
+            self._osd("这部片没有保存的观看进度")
+
+    def _play_from_start(self, path: str) -> None:
+        self.cfg.clear_position(path)
+        self.add_paths([path])
+        self._osd("已清除进度，从头播放")
 
     def _save_roots(self) -> None:
         self.cfg["library_roots"] = list(self.library.roots)
@@ -1918,10 +1970,37 @@ class MainWindow(QWidget):
         if self.player.running:
             self.bar.toggle_shuffle()
 
+    def _remember_queue_undo(self) -> None:
+        snapshot = self.player.capture_session()
+        if snapshot:
+            self._queue_undo = snapshot
+
+    def _remove_playlist_index(self, row: int) -> None:
+        self._remember_queue_undo()
+        self.player.remove_index(int(row))
+        self._osd("已从播放列表移除，Ctrl+Z 可撤销")
+
     def _remove_playlist_rows(self, rows: list) -> None:
         """批量移除：从大到小发，前面的行号不会因为后面的删除而错位。"""
+        self._remember_queue_undo()
         for r in sorted({int(x) for x in (rows or [])}, reverse=True):
             self.player.remove_index(r)
+        self._osd("已从播放列表移除，Ctrl+Z 可撤销")
+
+    def _clear_playlist(self) -> None:
+        self._remember_queue_undo()
+        self.player.clear_playlist()
+        self._osd("播放列表已清空，Ctrl+Z 可撤销")
+
+    def _undo_queue(self) -> None:
+        if self._queue_undo is None:
+            self._osd("没有可撤销的队列操作")
+            return
+        snapshot, self._queue_undo = self._queue_undo, None
+        if self.player.restore_session(snapshot):
+            self._osd("已恢复播放列表")
+        else:
+            self._osd("队列恢复失败")
 
     def _apply_playlist_moves(self, steps: list) -> None:
         """面板算好的一串 `playlist-move` 步骤；顺序真相仍由随后的推送回填。"""
@@ -2147,6 +2226,10 @@ class MainWindow(QWidget):
         if path and dur > 0:
             self._thumb_key = self.thumbs.request(path, float(dur))
 
+    def _on_recent_changed(self, _path: str) -> None:
+        self.cfg.save()
+        self.lib_panel.note_played(_path)
+
     def _on_pause_state(self, paused: bool) -> None:
         win32.keep_awake(not paused and self.player.running)
 
@@ -2183,6 +2266,16 @@ class MainWindow(QWidget):
     def _on_engine_died(self, code: int) -> None:
         self._osd(f"播放内核退出（code={code}），自动重启中")
 
+    def _on_playback_error(self, path: str) -> None:
+        name = os.path.basename(path) if path else "当前媒体"
+        detail = (f"打开/解码失败：{name}\n"
+                  "可在设置 → 性能 → 硬件解码切换软件解码后重试；"
+                  "原始错误已写入 data/logs/mpv.log。")
+        self._osd(f"打开/解码失败：{name}")
+        self.video.set_empty(True)
+        self.empty.set_notice(detail, sticky=True)
+        self.empty.setVisible(True)
+
     def _on_saved(self, path: str) -> None:
         self._osd("已保存：" + os.path.basename(path))
 
@@ -2209,6 +2302,9 @@ class MainWindow(QWidget):
     def _track_position(self, pos: float) -> None:
         self._last_pos = float(pos or 0)
         now = time.monotonic()
+        if not self._drag_scrub and now >= self._next_session_save:
+            self._next_session_save = now + 1.0
+            self.player.save_session_async()
         if self._drag_scrub or now < self._next_save:
             return
         self._next_save = now + SAVE_EVERY
@@ -2355,12 +2451,12 @@ class _EmptyPage(QWidget):
         b1.setObjectName("Primary")
         b1.setMinimumSize(132, 40)
         b1.setCursor(Qt.PointingHandCursor)
-        b1.setFocusPolicy(Qt.NoFocus)
+        b1.setFocusPolicy(Qt.StrongFocus)
         b2 = QPushButton("打开文件夹", self)
         b2.setObjectName("Ghost")
         b2.setMinimumSize(132, 40)
         b2.setCursor(Qt.PointingHandCursor)
-        b2.setFocusPolicy(Qt.NoFocus)
+        b2.setFocusPolicy(Qt.StrongFocus)
         b1.clicked.connect(lambda: self.sig_open_files.emit())
         b2.clicked.connect(lambda: self.sig_open_dir.emit())
         row.addWidget(b1)

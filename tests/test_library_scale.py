@@ -79,7 +79,10 @@ def l1_normalized_keys() -> tuple[bool, str]:
     files = _mk_files(tree, 2)
     st = os.stat(files[0])
     upper = os.path.abspath(files[0]).upper()
-    index = {upper: {"size": st.st_size, "mtime": float(st.st_mtime), "dur": 7.5}}
+    index = {upper: {"size": st.st_size, "mtime": float(st.st_mtime),
+                     "mtime_ns": st.st_mtime_ns, "dur": 7.5, "meta_version": 2,
+                     "width": 1280, "height": 720, "vcodec": "h264", "acodec": "aac",
+                     "sample_rate": 48000, "channels": "stereo"}}
     (items, new_index, detail, _prev), _ = _run_job(tree, index)
     by_path = {os.path.normcase(os.path.normpath(e["path"])): e for e in items}
     key0 = LB._norm_path(files[0])
@@ -100,7 +103,7 @@ def l2_concurrent_probe() -> tuple[bool, str]:
     active = [0]
     peak = [0]
     guard = threading.Lock()
-    real = LB.probe_duration
+    real = LB.probe_media
 
     def fake(_exe, _path, timeout=20.0, owner=None):
         with guard:
@@ -109,13 +112,15 @@ def l2_concurrent_probe() -> tuple[bool, str]:
         time.sleep(0.12)
         with guard:
             active[0] -= 1
-        return 1.0
+        return {"dur": 1.0, "width": 1280, "height": 720,
+                "vcodec": "h264", "acodec": "aac", "sample_rate": 48000,
+                "channels": "stereo"}
 
-    LB.probe_duration = fake
+    LB.probe_media = fake
     try:
         (items, new_index, detail, _prev), m = _run_job(tree, {})
     finally:
-        LB.probe_duration = real
+        LB.probe_media = real
     want_workers = min(4, os.cpu_count() or 2)
     if peak[0] < 2:
         return False, f"探测完全串行（峰值并发 {peak[0]}；状态={detail}）"
@@ -132,17 +137,19 @@ def l3_skeleton_first() -> tuple[bool, str]:
     tree = os.path.join(DATA, "L3")
     os.makedirs(tree)
     _mk_files(tree, LB.PREVIEW_MIN + 20)
-    real = LB.probe_duration
+    real = LB.probe_media
 
     def slow(_exe, _path, timeout=20.0, owner=None):
         time.sleep(0.03)
-        return 2.0
+        return {"dur": 2.0, "width": 1280, "height": 720,
+                "vcodec": "h264", "acodec": "aac", "sample_rate": 48000,
+                "channels": "stereo"}
 
-    LB.probe_duration = slow
+    LB.probe_media = slow
     try:
         (items, _idx, detail, previews), _ = _run_job(tree, {})
     finally:
-        LB.probe_duration = real
+        LB.probe_media = real
     if not previews:
         return False, "没有先发骨架列表"
     first = previews[0]

@@ -28,6 +28,7 @@ from .. import config as cfgmod
 from .. import win32
 from . import perf, tweaks, transform
 from . import equalizer
+from . import session
 from .ipc import IpcError, MpvIpc
 
 MEDIA_EXTS = {".mp4", ".mkv", ".mov", ".avi", ".wmv", ".flv", ".webm", ".m4v", ".mpg", ".mpeg",
@@ -163,9 +164,11 @@ class MpvPlayer(QObject):
     sig_title = pyqtSignal(str)
     sig_info = pyqtSignal(dict)
     sig_file_loaded = pyqtSignal()
+    sig_recent_changed = pyqtSignal(str)
     sig_saved = pyqtSignal(str)
     sig_died = pyqtSignal(int)
     sig_log = pyqtSignal(str)
+    sig_playback_error = pyqtSignal(str)
     # 滚轮落在内核子窗口上，界面收不到 Qt 事件；内核按 input.conf 里那句
     # `script-message luhui-wheel <kind> <value>` 把动作回灌上来（kind: vol/seek）。
     sig_wheel = pyqtSignal(str, str)
@@ -178,6 +181,8 @@ class MpvPlayer(QObject):
         self.pipe_path = r"\\.\pipe\%s-%d" % (cfgmod.BRAND_ID, os.getpid())
         self.conf_dir = os.path.join(cfgmod.DATA_DIR, "mpv")
         self.log_path = os.path.join(cfgmod.LOG_DIR, "mpv.log")
+        self.session_path = os.path.join(cfgmod.DATA_DIR, "session.json")
+        self._session_writer = session.SessionWriter(self.session_path)
         self._ipc: MpvIpc | None = None
         self._proc: subprocess.Popen | None = None
         self._props: dict[str, Any] = {}       # 订阅来的最新属性值（读它不阻塞）
@@ -202,15 +207,18 @@ class MpvPlayer(QObject):
         self._eq_vals: dict[str, float] = {}
         self._eq_problems: list[str] = []
         self._eq_failures: list[str] = []
+        self._filter_ten_bit: bool | None = None
         self._hwnd: int | None = None
         self._started = False
         # 启动握手拆成 begin_start/poll_start 之后的状态（GUI 用定时器轮询）。
         # 锁是必须的：看门狗线程会在内核死后自己 start()，而用户这时可能又拖进来
         # 一支片，GUI 那条路也会 begin_start——两遍收尾会重复订阅/重复挂看门狗。
         self._starting = False
+        self._finishing = False
         self._start_timeout = 10.0
         self._start_deadline = 0.0
         self._start_lock = threading.RLock()
+        self._start_gen = 0
         self._quitting = False
         self._restart_count = 0
         self._proc_started = 0.0       # Popen 成功的时刻：看门狗用它判"久跑"并重置额度
@@ -219,6 +227,7 @@ class MpvPlayer(QObject):
         self._watchdog: threading.Thread | None = None
         self.last_files: list[str] = []
         self.last_pos = 0.0
+        self._remember_on_load = False
         # 第一条 replace 命令已经用 `start=` 带到位置上的那条路径：file-loaded 回来时
         # 认出来、别再 seek 一次（seek 会打断内核刚做完的精确起播）。
         self._resume_skip = ""
@@ -373,7 +382,7 @@ class MpvPlayer(QObject):
             # 裁剪用 iw/ih 表达式（实测内核自己按片子尺寸求值），所以启动就能下发、
             # 不必先知道分辨率；链为空时 startup_args 不发 --vf——裸 format=yuv420p
             # 会让硬解帧白跑一趟 CPU，实测像素动了 0.01，这钱不该为"没开任何滤镜"付。
-            *transform.startup_args(c),
+            *transform.startup_args(c, ten_bit=True),
             # 声音均衡器（十段 + 前置）：engine/equalizer.py。链为空时**一条都不发**——
             # 实测 `--af=lavfi=[]`（空图）会让内核 `Audio filter initialized failed!`，
             # 下场不是"这一档没生效"而是整个进程没声音，所以宁可不发。
@@ -390,31 +399,32 @@ class MpvPlayer(QObject):
         返回 False 只表示"连进程都没拉起来"；True 之后必须继续 poll_start 到 ok/fail。
         """
         with self._start_lock:
+            if self._quitting:
+                return False
             if self._started or self._starting:
                 return True
             if not os.path.exists(cfgmod.MPV_EXE):
                 self.sig_log.emit(f"找不到播放内核：{cfgmod.MPV_EXE}")
                 return False
             self._hwnd = hwnd
-            os.makedirs(cfgmod.LOG_DIR, exist_ok=True)
+            self._start_gen += 1
             try:
-                # build_args 也在这只 try 里：它现在会碰盘（input-conf）。GUI 首次播放
-                # 走的就是这条路，任何异常从这里穿进 Qt 槽都会变成进程 abort——宁可
-                # 少一个 --input-conf（build_args 自己已兜一层），也不能让窗口没了。
+                os.makedirs(cfgmod.LOG_DIR, exist_ok=True)
                 self._proc = subprocess.Popen(
                     self.build_args(hwnd),
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                     cwd=os.path.dirname(cfgmod.MPV_EXE),
                 )
-            except Exception as exc:      # noqa: BLE001 - 见上：Qt 槽里不许抛
+                self._proc_started = time.monotonic()
+                if not win32.assign_to_kill_job(self._proc.pid):
+                    self.sig_log.emit("进程树 Job 绑定失败：主进程异常退出时可能遗留 mpv，请检查系统权限")
+                self._ipc = MpvIpc(self.pipe_path)
+            except Exception as exc:      # noqa: BLE001 - Qt 槽里不许抛
+                self._ipc = None
+                self._kill()
                 self.sig_log.emit(f"启动 mpv 失败：{type(exc).__name__}: {exc}")
                 return False
-            self._proc_started = time.monotonic()
-            # 与 poolkit.spawn 同一条理由：正常退出有 close() 杀它，主进程被强杀/崩溃时
-            # 只有 Job 的 kill-on-close 能把 mpv 带走（否则窗口没了声音还在）。
-            win32.assign_to_kill_job(self._proc.pid)
-            self._ipc = MpvIpc(self.pipe_path)
             self._starting = True
             self._start_timeout = max(0.5, float(wait))
             self._start_deadline = time.monotonic() + self._start_timeout
@@ -449,15 +459,28 @@ class MpvPlayer(QObject):
                         f"播放内核启动超时（等 IPC 管道 {self._start_timeout:.1f}s，"
                         f"GetLastError={ipc.last_open_error}）")
                 return "pending"
-            try:
-                self._finish_start()
-            except Exception as exc:      # noqa: BLE001 - 槽里穿出去就是整进程 abort
-                return self._start_failed(
-                    f"播放内核握手后初始化失败：{type(exc).__name__}: {exc}")
-            return "ok"
+            if not self._finishing:
+                self._finishing = True
+                threading.Thread(target=self._finish_start_async,
+                                 args=(self._start_gen,), name="mpv-start-finish",
+                                 daemon=True).start()
+            return "pending"
 
-    def _finish_start(self) -> None:
-        """管道已连上之后的收尾：与旧 start() 里那一段逐行同源。"""
+    def _finish_start_async(self, gen: int) -> None:
+        try:
+            if self._quitting or gen != self._start_gen:
+                return
+            self._finish_start(gen)
+        except Exception as exc:      # noqa: BLE001 - 后台线程不能把异常丢进 Qt
+            if gen == self._start_gen:
+                self._start_failed(
+                    f"播放内核握手后初始化失败：{type(exc).__name__}: {exc}", gen=gen)
+        finally:
+            if gen == self._start_gen:
+                self._finishing = False
+
+    def _finish_start(self, gen: int) -> None:
+        """管道已连上之后的收尾；提交前重新验证进程与 IPC 代次。"""
         assert self._ipc is not None
         self._wire_events()
         with self._props_lock:
@@ -466,6 +489,7 @@ class MpvPlayer(QObject):
         # 注意这里**不**清 `_FILE_SCOPED` 那条路径——实测链子跨 loadfile 留着，
         # 换片时清掉会让面板显示"没开滤镜"，而内核其实还在跑上一条。
         self._vf_names = []
+        self._filter_ten_bit = None
         # 均衡器那三份缓存同理归零：`read_audio_eq` 在纯读时**故意**沿用上一次下发的失败行
         # （没有日志窗口就没有新证据），而换进程是另一条链、另一次表态，旧会话的坏消息
         # 不许跟着跨过内核重启。启动期那条 `--af` 到底挂没挂上，由 `_scan_log_for_fatal`
@@ -481,32 +505,50 @@ class MpvPlayer(QObject):
             # 订阅失败会让整个 UI 静默失效，绝不能吞掉
             self.sig_log.emit(f"属性订阅失败 {len(obs_fail)}/{len(_OBSERVED)} 项："
                               + "；".join(obs_fail[:3]))
-        self._started = True
-        self._starting = False
-        self._start_deadline = 0.0
+        with self._start_lock:
+            if (gen != self._start_gen or self._quitting or self._ipc is None
+                    or self._proc is None or self._proc.poll() is not None):
+                return
+            self._started = True
+            self._starting = False
+            self._start_deadline = 0.0
+            proc, ipc = self._proc, self._ipc
+            self._start_watchdog(gen, proc, ipc)
+        if gen != self._start_gen or self._quitting:
+            return
         for note in self._perf_notes:
             # 档位被回退必须喊出来：内核面对非法 hwdec 是静默降级（见 engine/perf.py），
             # 不报的话用户只会觉得"这播放器怎么变卡了"，一点线索都没有。
             self.sig_log.emit("性能档位：" + note)
-        self.version = str(self.get("mpv-version", "?"))
+        if gen != self._start_gen or self._quitting:
+            return
+        try:
+            self.version = str(ipc.request(["get_property", "mpv-version"], timeout=2.0) or "?")
+        except IpcError:
+            self.version = "?"
         self._scan_log_for_fatal()
-        self._start_watchdog()
 
-    def _start_failed(self, message: str) -> str:
-        """把半启动状态收干净（句柄 + 进程），把人话留给 sig_log，返回 'fail'。"""
-        self._starting = False
-        self._started = False
-        self._start_deadline = 0.0
-        if not self._quitting:
-            self.sig_log.emit(message)
-        ipc = self._ipc
+    def _start_failed(self, message: str, gen: int | None = None) -> str:
+        """只收口指定代次；旧后台失败不得清除交错启动的新进程。"""
+        with self._start_lock:
+            if gen is not None and gen != self._start_gen:
+                return "fail"
+            self._start_gen += 1
+            self._starting = False
+            self._finishing = False
+            self._started = False
+            self._start_deadline = 0.0
+            ipc, proc = self._ipc, self._proc
+            self._ipc = None
+            self._proc = None
+            if not self._quitting:
+                self.sig_log.emit(message)
         if ipc is not None:
             try:
                 ipc.close()
             except Exception:
                 pass
-            self._ipc = None
-        self._kill()
+        self._kill_proc(proc)
         return "fail"
 
     def start(self, hwnd: int, wait: float = 10.0) -> bool:
@@ -515,7 +557,10 @@ class MpvPlayer(QObject):
             return True
         if not self.begin_start(hwnd, wait):
             return False
+        gen = self._start_gen
         while time.monotonic() < self._start_deadline:
+            if gen != self._start_gen:
+                return False
             state = self.poll_start()
             if state == "ok":
                 return True
@@ -523,7 +568,7 @@ class MpvPlayer(QObject):
                 return False
             time.sleep(0.02)
         with self._start_lock:
-            self._start_failed(f"播放内核启动超时（等 IPC 管道 {wait:.1f}s）")
+            self._start_failed(f"播放内核启动超时（等 IPC 管道 {wait:.1f}s）", gen=gen)
         return False
 
     def _scan_log_for_fatal(self) -> None:
@@ -557,6 +602,7 @@ class MpvPlayer(QObject):
     def quit(self) -> None:
         with self._start_lock:
             self._quitting = True
+            self._start_gen += 1
             # 正在异步握手的那一趟就此作废：GUI 的轮询定时器会在 closeEvent 里停掉，
             # 但看门狗线程可能正卡在 start() 的循环里，得让它下一次 poll 立刻拿到 fail。
             self._starting = False
@@ -571,9 +617,9 @@ class MpvPlayer(QObject):
                 self._ipc = None
             self._kill()
             self._started = False
+            self.close_session_writer()
 
-    def _kill(self) -> None:
-        proc = self._proc
+    def _kill_proc(self, proc) -> None:
         if proc and proc.poll() is None:
             try:
                 proc.terminate()
@@ -583,57 +629,78 @@ class MpvPlayer(QObject):
                     proc.kill()
                 except Exception:
                     pass
-        self._proc = None
 
-    def _start_watchdog(self) -> None:
-        """内核退出（崩溃/被杀）时上报并有限次自动重启，尽量不丢播放位置。"""
+    def _kill(self) -> None:
+        proc = self._proc
+        self._proc = None
+        self._kill_proc(proc)
+
+    def _start_watchdog(self, gen: int, proc, ipc=None) -> None:
+        """内核退出时只收口绑定到同一代次的进程与 IPC。"""
+        if ipc is None:
+            ipc = self._ipc
+
         def loop():
-            proc = self._proc
-            if proc is None:
-                return
             code = proc.wait()
-            if self._quitting:
-                return
-            self._started = False
+            with self._start_lock:
+                if (self._quitting or gen != self._start_gen
+                        or self._proc is not proc):
+                    return
+                self._started = False
             self.sig_died.emit(int(code or -1))
-            # 久跑过的内核崩溃是"新事故"，不是"这个内核反复起不来"：不重置额度的话，
-            # 用户看了一整晚、偶发崩一次之后，后面再崩就永远不再自愈（额度早用完了）。
             ran = (time.monotonic() - self._proc_started) if self._proc_started else 0.0
             if ran >= 60.0:
                 self._restart_count = 0
-            # 只按"用户是否主动退出"决定要不要重启：hwnd=0（无界面自检）同样要能重启，
-            # 之前写成 `and self._hwnd` 会让无窗口模式永远不自愈。
-            if self._restart_count < 2 and not self._quitting:
-                self._restart_count += 1
-                self.sig_log.emit(f"播放内核退出(code={code})，第 {self._restart_count} 次自动重启")
-                time.sleep(0.35)
-                # 睡这一觉的时候用户可能已经关窗（quit 置了 _quitting）。旧写法睡醒
-                # 直接 start：窗口没了、内核又被拉起来，声音继续放，任务管理器里还多一个
-                # 没人认领的进程。睡醒必须重新问一次。
-                if self._quitting:
+            if self._restart_count >= 2 or self._quitting:
+                return
+            self._restart_count += 1
+            self.sig_log.emit(f"播放内核退出(code={code})，第 {self._restart_count} 次自动重启")
+            time.sleep(0.35)
+            with self._start_lock:
+                if (self._quitting or gen != self._start_gen
+                        or self._proc is not proc):
                     return
-                # 旧管道必须先关：读/写线程与句柄都挂在它身上，直接换引用等于把
-                # 两个线程和一根命名管道丢给 GC——重启几次就在任务管理器里攒几个线程。
-                # 关掉但**不置 None**：start() 成功会用新 IPC 覆盖；失败时留着一个
-                # alive=False 的对象，后续请求得到的是立刻 IpcError，而不是 None 上的
-                # AttributeError（那会把一次重启失败升级成槽里炸掉）。
-                old_ipc = self._ipc
+                snapshot = self.capture_session()
+            self._restart_watchdog(gen, proc, ipc, snapshot)
+
+        self._watchdog = threading.Thread(target=loop, name="mpv-watchdog", daemon=True)
+        self._watchdog.start()
+
+    def _restart_watchdog(self, gen: int, proc, ipc, snapshot) -> None:
+        with self._start_lock:
+            if (self._quitting or gen != self._start_gen
+                    or self._proc is not proc):
+                return
+            old_ipc = self._ipc if self._ipc is ipc else None
+            self._ipc = None
+            self._proc = None
+            self._started = False
+            self._starting = False
+            if not self.begin_start(self._hwnd):
                 if old_ipc is not None:
                     try:
                         old_ipc.close()
                     except Exception:
                         pass
-                if self.start(self._hwnd):
-                    files = self.last_files[:]
-                    pos = self.last_pos
-                    if files:
-                        # 位置交给 loadfile 的 start=：在 file-loaded 之前发 seek 会被内核
-                        # 丢弃或报 property unavailable（旧写法就是这样丢续播的）。
-                        self.open_files(files, play_index=0,
-                                        start_pos=pos if pos > 1 else 0.0)
-
-        self._watchdog = threading.Thread(target=loop, name="mpv-watchdog", daemon=True)
-        self._watchdog.start()
+                return
+            new_gen, new_proc = self._start_gen, self._proc
+        if old_ipc is not None:
+            try:
+                old_ipc.close()
+            except Exception:
+                pass
+        deadline = time.monotonic() + self._start_timeout
+        while time.monotonic() < deadline:
+            state = self.poll_start()
+            if state == "ok":
+                with self._start_lock:
+                    if (not self._quitting and new_gen == self._start_gen
+                            and self._proc is new_proc and snapshot):
+                        self.restore_session(snapshot)
+                return
+            if state == "fail":
+                return
+            time.sleep(0.02)
 
     _NOISY = ("cplayer", "voparam", "fdwrite", "client API")
 
@@ -686,6 +753,13 @@ class MpvPlayer(QObject):
         # 若持着锁发信号，读线程等 UI、UI 等锁，一次换片就能把两边钉住。
         with self._props_lock:
             self._props[name] = value
+        if name == "video-out-params":
+            ten_bit = transform.is_ten_bit(value)
+            if ten_bit is not None and ten_bit != self._filter_ten_bit:
+                self._filter_ten_bit = ten_bit
+                if transform.active_filters(self.cfg):
+                    self._fire(["change-list", "vf", "set",
+                                transform.build_chain(self.cfg, ten_bit=ten_bit)])
         try:
             if name == "time-pos":
                 self.sig_time.emit(float(value or 0.0))
@@ -874,7 +948,8 @@ class MpvPlayer(QObject):
         return out
 
     def open_files(self, paths: list[str], append: bool = False, play_index: int | None = None,
-                   remember: bool = True, start_pos: float | None = None) -> dict[str, Any]:
+                   remember: bool = True, start_pos: float | None = None,
+                   resume: bool = True) -> dict[str, Any]:
         """把这批文件交给内核，并**回一句"这一趟让内核干什么"**给界面。
 
         返回值不是装饰，是 2026-10-19 那笔事故的正面修法：界面那句"已载入 N 个文件"以前是
@@ -909,39 +984,21 @@ class MpvPlayer(QObject):
         # 那时内核推过 −1（启动时 observe_property 也会先推一次当前值），不是"没到货"。
         live = self.prop("playlist-pos", -1)
         append_first = bool(append) and isinstance(live, int) and live >= 0
+        self._remember_on_load = bool(remember)
         cmds: list[list[Any]] = []
+        target = play_index if play_index is not None and play_index >= 0 else 0
+        target = min(target, len(paths) - 1)
         for i, p in enumerate(paths):
             first = i == 0 and not append_first
             cmd: list[Any] = ["loadfile", p, "replace" if first else "append"]
-            if first:
-                # `start_pos` 是"这一趟必须从这个位置开始"（看门狗崩溃恢复传进来的），
-                # 优先于按路径回查的续播；由 loadfile 的 start= 交给内核，避免在
-                # file-loaded 之前盲目 seek（那条命令会被内核丢弃/报 property unavailable）。
+            if i == target:
                 if start_pos is not None:
                     pos = max(0.0, float(start_pos))
                 else:
-                    pos = (self.cfg.recall_position(p) if self.cfg["resume"] else 0.0) or 0.0
+                    pos = (self.cfg.recall_position(p) if resume and self.cfg["resume"] else 0.0) or 0.0
                 self.last_pos = pos
                 if pos > 1:
-                    # 续播位置带在命令里。**形状是真内核量出来的**，别照文档改回去：
-                    # `tests/probe_loadfile_index.py`（判决留档
-                    # `tests/out/probe-loadfile-index-v3-1019-205812.txt`，内核 v0.41.0-1101）
-                    # 里 loadfile 的位置参数是 `<url> <flags> <index> <options>`，
-                    # ① `index` 是整数位，必须显式给 −1（＝不动当前条目）；
-                    # ② `options` 在这个构建里是**裸字符串**——内核 echo 出来的就是
-                    #    `options="start=3.000"`，列表/字典形态都被当成 index 收下去拒掉。
-                    # 旧写法 `cmd.append([f"start=…"])` 正好踩在②上：那一项落进 index 这一位，
-                    # 内核回 `Command loadfile: argument index has incompatible type.`，
-                    # 整条命令没执行、片一条都没进列表（`tests/out/probe-loadfile-index-kernel.log`
-                    # 里就是这一行原话），
-                    # 而屏幕上只有界面那句"已载入"——用户 2026-10-19 双击《美国队长3》就是这一条。
-                    # 同一趟还把两条备选判死了：`set_property start` 预置＝error accessing
-                    # property；载入完成之前发任何定位命令＝property unavailable／error running
-                    # command（"载入之后再 seek"这一族要等 file-loaded，量具里 S1–S4 才成立）。
-                    # 所以能一步到位的只有这一条形状。
                     cmd += [-1, f"start={pos:.3f}"]
-                    # 记下"这条已经由内核自己带到位置上了"：file-loaded 回来时别再
-                    # 用同一条进度 seek 一次（那会把精确起播打断成一次显式跳转）。
                     self._resume_skip = os.path.normcase(os.path.normpath(p))
             cmds.append(cmd)
         for c in cmds:
@@ -951,9 +1008,6 @@ class MpvPlayer(QObject):
         # 第 0 条"，这条命令就被静默吞掉。判 None 与负数，不判真值。
         if play_index is not None and play_index >= 0:
             self._fire(["set_property", "playlist-pos", play_index])
-        if remember:
-            self.cfg.push_recent(paths[0])
-            self.cfg.save()
         # `plays`＝这一趟会不会让内核**换当前条目**（往正在播的队尾追加＝False，那条路上
         # 永远不会有 file-loaded 事件，界面只能去等 playlist 变长）；`head`＝第一条的绝对路径，
         # 界面拿它和内核推回来的 `path` 对得上对不上，来分"命令没被收下"和"收下了但解不开"。
@@ -1341,7 +1395,11 @@ class MpvPlayer(QObject):
         返回值 (链串, 内核列表里的名字, 内核日志里的禁用行)——**第三项才是证据**：
         前两项在滤镜被内核扔掉时照样好看（见 transform.filter_failures 的注释）。
         """
-        chain = transform.build_chain(self.cfg)
+        detected = transform.is_ten_bit(self.prop("video-out-params"))
+        if detected is not None:
+            self._filter_ten_bit = detected
+        ten_bit = detected if detected is not None else True
+        chain = transform.build_chain(self.cfg, ten_bit=ten_bit)
         off = self._log_offset()
         self._req(["change-list", "vf", "set", chain], timeout=3.0)
         listed = self.get("vf", []) or []
@@ -1391,7 +1449,12 @@ class MpvPlayer(QObject):
             return py, False
         expect = bool(f.expr(py))
         if not confirm:
-            self._fire(["change-list", "vf", "set", transform.build_chain(self.cfg)])
+            detected = transform.is_ten_bit(self.prop("video-out-params"))
+            if detected is not None:
+                self._filter_ten_bit = detected
+            ten_bit = detected if detected is not None else True
+            self._fire(["change-list", "vf", "set",
+                        transform.build_chain(self.cfg, ten_bit=ten_bit)])
             return py, True
         _chain, names, fails = self.apply_filter_chain()
         ok = (not fails) and expect == (f.key in names)
@@ -1670,7 +1733,6 @@ class MpvPlayer(QObject):
         duration 等属性是在 file-loaded 之后才推来的，所以这里不代替属性回调发值，
         只报"文件已载入"和一份当前缓存快照，缺的字段由后续 property-change 补齐。
         """
-        self.sig_file_loaded.emit()
         # 续播要覆盖**每一条**，不只是第一支：`start=` 只能挂在 loadfile 命令上，而
         # 后面的条目是内核自己切过去的（播放列表双击、播完自动下一支），那条命令由内核
         # 生成，我们插不进参数。于是换片完成后按路径再问一次观看进度，有就异步 seek。
@@ -1686,6 +1748,9 @@ class MpvPlayer(QObject):
                 self._resume_skip = ""
             info = {k: self._props.get(k) for k in self._FILE_SCOPED if k in self._props}
         if path:
+            if self._remember_on_load:
+                self.cfg.push_recent(path)
+                self.sig_recent_changed.emit(path)
             if matched:
                 pass                          # 这一条已经由 start= 带过去了
             elif self.cfg["resume"]:
@@ -1693,6 +1758,7 @@ class MpvPlayer(QObject):
                 if pos > 1:
                     self.seek_abs(pos)
                     self.last_pos = pos
+        self.sig_file_loaded.emit()
         if info:
             self.sig_info.emit(info)
 
@@ -1701,7 +1767,9 @@ class MpvPlayer(QObject):
         if reason in ("eof", "error"):
             self.sig_eof.emit(True)
         if reason == "error":
-            self.sig_log.emit("打开/解码失败：" + str((msg or {}).get("file", "")))
+            path = str((msg or {}).get("file", ""))
+            self.sig_log.emit("打开/解码失败：" + path)
+            self.sig_playback_error.emit(path)
 
     def remember_now(self) -> None:
         path = str(self.prop("path", "") or "")
@@ -1710,6 +1778,32 @@ class MpvPlayer(QObject):
         if path and dur > 0:
             self.cfg.remember_position(path, pos, dur)
             self.cfg.save()
+
+    def capture_session(self) -> dict[str, Any] | None:
+        return session.capture(self)
+
+    def save_session(self) -> bool:
+        return session.save(self.session_path, self.capture_session())
+
+    def save_session_async(self) -> bool:
+        snapshot = self.capture_session()
+        self._session_writer.submit(snapshot)
+        return snapshot is not None
+
+    def flush_session(self, timeout: float = 2.5) -> bool:
+        return self._session_writer.flush(self.capture_session(), timeout=timeout)
+
+    def close_session_writer(self) -> None:
+        self._session_writer.close()
+
+    def load_session(self) -> dict[str, Any] | None:
+        return session.load(self.session_path)
+
+    def restore_session(self, snapshot: dict[str, Any] | None) -> bool:
+        ok = session.restore(self, snapshot)
+        if ok:
+            self._remember_on_load = True
+        return ok
 
     @property
     def running(self) -> bool:

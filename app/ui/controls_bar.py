@@ -137,7 +137,8 @@ class ControlsBar(QWidget):
         self.vol.setFixedWidth(96)
         # 和 form_rows.NumRow 同一个下限：把手是一颗 14 的圆，控件比它矮就会被上下裁平。
         self.vol.setMinimumHeight(theme.SLIDER_HANDLE)
-        self.vol.setFocusPolicy(Qt.NoFocus)   # 同上：焦点在音量条上时方向键会双份生效
+        self.vol.setFocusPolicy(Qt.StrongFocus)
+        self.vol.setAccessibleName("音量")
         self.vol.valueChanged.connect(self._on_volume_slider)
         row.addWidget(self.vol)
         self._gap(row)
@@ -174,6 +175,7 @@ class ControlsBar(QWidget):
                                         ("& 退出", ("exit_fullscreen",))))
         self.btn_more = self._tool(row, "more", "更多",
                                    lambda: self.sig_menu.emit("more", self.btn_more))
+        self._on_idle(True)
 
         # 内核状态 → 界面：单向订阅，界面不去"猜"内核状态
         self.p.sig_time.connect(self._on_time)
@@ -256,12 +258,13 @@ class ControlsBar(QWidget):
                 # 而 Qt 的悬停提示是**看不见的地方**，验收和眼睛都不容易发现它变哑了。
                 raise ValueError("_tool 的 label 不能为 None（要分几段说请用 parts）")
             form_rows.bind_key_tip(b, self.cfg, label, actions)
+            saying = label() if callable(label) else label
         else:
             form_rows.bind_key_tip_parts(b, self.cfg, parts)
+            saying = " / ".join((w() if callable(w) else w) for w, _ in parts)
+        b.setAccessibleName(str(saying))
         b.setCursor(Qt.PointingHandCursor)
-        # 不抢键盘焦点：焦点停在播放按钮上时，空格会同时触发按钮和 QShortcut，
-        # 于是"暂停→立即恢复"看起来像按了没反应。按钮只认鼠标，键盘走快捷键表。
-        b.setFocusPolicy(Qt.NoFocus)
+        b.setFocusPolicy(Qt.StrongFocus)
         b.clicked.connect(slot)
         row.addWidget(b)
         return b

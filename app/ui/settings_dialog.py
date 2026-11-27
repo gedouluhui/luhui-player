@@ -163,7 +163,7 @@ class SettingsDialog(AppDialog):
         scroll.setObjectName("StatsScroll")
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setWidgetResizable(True)
-        scroll.setFocusPolicy(Qt.NoFocus)
+        scroll.setFocusPolicy(Qt.StrongFocus)
         body = QWidget(scroll)
         form = QVBoxLayout(body)
         form.setContentsMargins(20, 2, 14, 10)
@@ -188,15 +188,15 @@ class SettingsDialog(AppDialog):
         flow.addWidget(self.lbl_note)
         row = QHBoxLayout()
         btn_reset = QPushButton("恢复默认档位", foot)
-        btn_reset.setFocusPolicy(Qt.NoFocus)
+        btn_reset.setFocusPolicy(Qt.StrongFocus)
         btn_reset.setToolTip("只把性能四项回默认档，其余设置不动")
         btn_reset.clicked.connect(self._reset_perf)
         btn_close = QPushButton("关闭", foot)
-        btn_close.setFocusPolicy(Qt.NoFocus)
+        btn_close.setFocusPolicy(Qt.StrongFocus)
         btn_close.clicked.connect(self.reject)
         btn_save = QPushButton("保存", foot)
         btn_save.setObjectName("Primary")
-        btn_save.setFocusPolicy(Qt.NoFocus)
+        btn_save.setFocusPolicy(Qt.StrongFocus)
         btn_save.clicked.connect(self._save)
         # 「恢复默认」离「保存」远一点：它不是这一页的出口，误点的代价却是把四项改掉。
         row.addWidget(btn_reset)
@@ -254,7 +254,7 @@ class SettingsDialog(AppDialog):
     def _control(self, parent: QWidget, it: Item) -> QWidget:
         if it.kind == "choice":
             cb = QComboBox(parent)
-            cb.setFocusPolicy(Qt.NoFocus)
+            cb.setAccessibleName(it.label)
             for value, text in it.options():
                 cb.addItem(text, value)
             self._widgets[it.cfg] = cb
@@ -264,14 +264,13 @@ class SettingsDialog(AppDialog):
             # 旧写法那句"开"是给 Win32 方框补上下文的，换成靠位置表态的开关之后它变成多余的第三份。
             c = QCheckBox(parent)
             c.setAccessibleName(it.label)
-            c.setFocusPolicy(Qt.NoFocus)
             self._widgets[it.cfg] = c
             return c
         if it.kind == "int":
             s = QSpinBox(parent)
+            s.setAccessibleName(it.label)
             lo, hi = INT_RANGE.get(it.cfg, (0, 1000))
             s.setRange(lo, hi)
-            s.setFocusPolicy(Qt.NoFocus)
             self._widgets[it.cfg] = s
             return s
         box = QWidget(parent)
@@ -280,12 +279,14 @@ class SettingsDialog(AppDialog):
         h.setSpacing(6)
         edit = QLineEdit(box)
         edit.setObjectName("PathEdit")
+        edit.setAccessibleName(it.label)
         edit.setFocusPolicy(Qt.ClickFocus)
         # 路径比这一格长时，QLineEdit 是"横向滚动"而不是省略号：光标一动，开头的盘符就退出视野，
         # 看着像目录被改坏了，其实只是看不见。悬停给全文（textChanged 的签名正好是 str→setToolTip）。
         edit.textChanged.connect(edit.setToolTip)
         browse = QPushButton("选目录", box)
-        browse.setFocusPolicy(Qt.NoFocus)
+        browse.setAccessibleName(f"{it.label}：选目录")
+        browse.setFocusPolicy(Qt.StrongFocus)
         browse.clicked.connect(lambda: self._browse(edit))
         h.addWidget(edit, 1)
         h.addWidget(browse)

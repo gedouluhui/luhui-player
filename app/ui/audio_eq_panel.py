@@ -103,7 +103,8 @@ class AudioEqPanel(QWidget):
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.scroll.setFocusPolicy(Qt.NoFocus)
+        self.scroll.setFocusPolicy(Qt.StrongFocus)
+        self.scroll.setAccessibleName("声音均衡器")
         self._body = QWidget(self)
         self._form = QVBoxLayout(self._body)
         self._form.setContentsMargins(0, 0, 6, 0)
@@ -142,7 +143,8 @@ class AudioEqPanel(QWidget):
         self.cb_preset = QComboBox(self._body)
         # 字数档而不是像素档（同调节页设备那一行）：钉像素宽在字号 1.3 档会把整行顶出视口。
         self.cb_preset.setMinimumContentsLength(10)
-        self.cb_preset.setFocusPolicy(Qt.NoFocus)
+        self.cb_preset.setFocusPolicy(Qt.StrongFocus)
+        self.cb_preset.setAccessibleName("均衡器预设")
         for pr in equalizer.PRESETS:
             self.cb_preset.addItem(pr.label, pr.key)
         self.cb_preset.addItem("自定义", CUSTOM)
@@ -173,7 +175,8 @@ class AudioEqPanel(QWidget):
     def _build_actions(self) -> None:
         box = self._section("动作")
         self.btn_reset = QPushButton("全部归零", self._body)
-        self.btn_reset.setFocusPolicy(Qt.NoFocus)
+        self.btn_reset.setFocusPolicy(Qt.StrongFocus)
+        self.btn_reset.setAccessibleName("全部归零")
         # 键名不在这里抄：这一页没有专属快捷键（动作组给空表，`tip_note` 归成空串），
         # 而将来给它绑键时只该改键位表，不该回来改这句提示。
         bind_key_tip(self.btn_reset, self.cfg, "十段与前置全部回 0（＝摘掉滤镜）", ())

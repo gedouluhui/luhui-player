@@ -60,6 +60,7 @@ ERROR_PIPE_BUSY = 231
 ERROR_PIPE_NOT_CONNECTED = 233
 ERROR_NOT_FOUND = 1168
 ERROR_INVALID_HANDLE = 6
+ERROR_ACCESS_DENIED = 5
 WAIT_OBJECT_0 = 0
 WAIT_TIMEOUT = 258
 WAIT_FAILED = 0xFFFFFFFF
@@ -590,6 +591,8 @@ class WinPipe:
             return op.buf.raw[:n]
         if status in ("aborted", "error"):
             self._retire(op)
+            if self._frozen:
+                raise OSError("管道已停止")
             if status == "aborted":
                 raise OSError("读未完成（对端已关闭管道）")
             raise OSError(f"管道读失败 GetLastError={err}")
@@ -633,10 +636,13 @@ class WinPipe:
                         if st == "pending":
                             self._quarantine_op(op, "写超时未确认")
                             raise OSError("WriteFile 超时（管道背压 10s 未消化，完成未确认）")
-                        self._retire(op)
                         if st == "aborted":
+                            self._retire(op)
                             raise OSError("WriteFile 超时后确认取消")
-                        raise OSError("WriteFile 超时（管道背压 10s 未消化）")
+                        if st == "error":
+                            self._retire(op)
+                            raise OSError("WriteFile 超时（管道背压 10s 未消化）")
+                        # 取消期间实际完成：按正常短写/完成路径结算，不能把已到字节当失败。
                     self._settle(op, cancel=False)
                 with op.lock:
                     st, n, err = op.status, op.bytes, op.error

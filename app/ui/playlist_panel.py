@@ -138,6 +138,13 @@ class _PlaylistList(QListWidget):
     # ---------- 键盘 ----------
     def keyPressEvent(self, ev):
         mods = ev.modifiers()
+        if mods & Qt.AltModifier and ev.key() in (Qt.Key_Up, Qt.Key_Down):
+            rows = self._visible_selected_rows()
+            if rows and self.reorder_allowed():
+                slot = rows[0] - 1 if ev.key() == Qt.Key_Up else rows[-1] + 2
+                self.sig_move_rows.emit(rows, slot)
+                ev.accept()
+                return
         if ev.key() in (Qt.Key_Delete, Qt.Key_Backspace) and \
                 not (mods & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)):
             rows = self._visible_selected_rows()
@@ -395,7 +402,7 @@ class PlaylistPanel(QWidget):
         b.setIconSize(icons.size_hint(16))
         b.setFixedSize(M.btn_s, M.btn_s)
         bind_key_tip(b, self._cfg, tip, actions)
-        b.setFocusPolicy(Qt.NoFocus)   # 头部按钮不抢焦点，Space/Enter 留给播放控制与列表
+        b.setFocusPolicy(Qt.StrongFocus)   # 快捷键守卫把 Space/Enter 交还焦点按钮
         b.clicked.connect(slot)
         row.addWidget(b)
         return b

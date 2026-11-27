@@ -43,6 +43,12 @@ PREVIEW_MIN = 80
 PROBE_WORKERS_MAX = 4
 
 _DUR_RE = re.compile(r"Duration:\s*(\d+):(\d{2}):(\d{2})(?:\.(\d{1,3}))?", re.IGNORECASE)
+_VIDEO_RE = re.compile(
+    r"Stream #\d+:\d+(?:\[[^\]]+\])?(?:\([^)]*\))?: Video:\s*([^,\s]+).*?,\s*(\d{1,5})x(\d{1,5})",
+    re.IGNORECASE)
+_AUDIO_RE = re.compile(
+    r"Stream #\d+:\d+(?:\[[^\]]+\])?(?:\([^)]*\))?: Audio:\s*([^,\s]+).*?,\s*(\d+(?:\.\d+)?)\s*Hz(?:,\s*([^,\n]+))?",
+    re.IGNORECASE)
 
 
 def is_media(path: str) -> bool:
@@ -58,15 +64,30 @@ def parse_duration(text: str) -> float:
     return int(h) * 3600 + int(mi) * 60 + int(s) + float("0." + frac)
 
 
-def probe_duration(ffmpeg_exe: str, path: str, timeout: float = 20.0, owner: Any = None) -> float:
-    """起一次 ffmpeg 只读容器头。返回秒；探不到一律 0.0（调用方按"无时长"降级）。
+def parse_media_info(text: str) -> dict[str, Any]:
+    info: dict[str, Any] = {
+        "dur": parse_duration(text), "width": 0, "height": 0,
+        "vcodec": "", "acodec": "", "sample_rate": 0, "channels": "",
+    }
+    video = _VIDEO_RE.search(text or "")
+    if video:
+        info["vcodec"] = video.group(1).lower()
+        info["width"] = int(video.group(2))
+        info["height"] = int(video.group(3))
+    audio = _AUDIO_RE.search(text or "")
+    if audio:
+        info["acodec"] = audio.group(1).lower()
+        try:
+            info["sample_rate"] = int(float(audio.group(2)))
+        except (TypeError, ValueError):
+            info["sample_rate"] = 0
+        info["channels"] = (audio.group(3) or "").strip()
+    return info
 
-    `owner` 是那个正在跑的 ScanJob：把它交给 `poolkit.run` 登记，退出收口才杀得到这个
-    ffprobe 孩子（不登记的话，关窗后 F 盘上还有几百个 ffprobe 一个个排队跑完，
-    用户看到的是"进程没了但风扇还在转"）。不传就走老路（离线单测里直接调这一句用）。
-    """
+
+def probe_media(ffmpeg_exe: str, path: str, timeout: float = 20.0, owner: Any = None) -> dict[str, Any]:
     if not os.path.exists(ffmpeg_exe):
-        return 0.0
+        return parse_media_info("")
     cmd = [ffmpeg_exe, "-hide_banner", "-loglevel", "info", "-nostdin", "-i", path]
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     try:
@@ -77,10 +98,12 @@ def probe_duration(ffmpeg_exe: str, path: str, timeout: float = 20.0, owner: Any
             r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                                errors="replace", creationflags=flags, timeout=timeout)
     except Exception:
-        return 0.0
-    # 注意：这条命令**必然**非 0 退出（"At least one output file must be specified"），
-    # 判据只能是 stderr 里有没有那行 Duration。拿 rc 当判据会把每个文件都探成 0。
-    return parse_duration(r.stderr or "")
+        return parse_media_info("")
+    return parse_media_info(r.stderr or "")
+
+
+def probe_duration(ffmpeg_exe: str, path: str, timeout: float = 20.0, owner: Any = None) -> float:
+    return float(probe_media(ffmpeg_exe, path, timeout, owner).get("dur") or 0.0)
 
 
 def walk(roots: Iterable[str], max_files: int = MAX_FILES) -> list[str]:
@@ -112,14 +135,21 @@ def walk(roots: Iterable[str], max_files: int = MAX_FILES) -> list[str]:
     return out
 
 
-def entry_for(path: str, dur: float = 0.0) -> dict[str, Any]:
+def entry_for(path: str, dur: float = 0.0, meta: dict[str, Any] | None = None) -> dict[str, Any]:
     try:
         st = os.stat(path)
-        size, mtime = int(st.st_size), float(st.st_mtime)
+        size, mtime, mtime_ns = int(st.st_size), float(st.st_mtime), int(st.st_mtime_ns)
     except OSError:
-        size, mtime = 0, 0.0
+        size, mtime, mtime_ns = 0, 0.0, 0
+    info = meta or {}
     return {"path": path, "name": os.path.basename(path), "size": size, "mtime": mtime,
-            "dur": float(dur or 0.0), "ext": os.path.splitext(path)[1].lower()}
+            "mtime_ns": mtime_ns,
+            "dur": float(dur or 0.0), "ext": os.path.splitext(path)[1].lower(),
+            "width": int(info.get("width") or 0), "height": int(info.get("height") or 0),
+            "vcodec": str(info.get("vcodec") or ""),
+            "acodec": str(info.get("acodec") or ""),
+            "sample_rate": int(info.get("sample_rate") or 0),
+            "channels": str(info.get("channels") or "")}
 
 
 def _norm_path(path: str) -> str:
@@ -197,12 +227,21 @@ class ScanJob(QRunnable):
             ready: set[str] = set()          # 已定时长（复用命中）的规范键
             for e in out:
                 key = _norm_path(e["path"])
-                old = self.index.get(key)
+                old = self.index.get(key) or {}
                 # 只有"大小和修改时间都没变"才算没变过。mtime 会因复制/下载而变，
                 # 那种情况重探一次是诚实的代价，宁可慢也不要拿旧时长贴新片。
-                if old and abs(float(old.get("size") or 0) - e["size"]) < 1 \
-                        and abs(float(old.get("mtime") or 0) - e["mtime"]) < 1.0:
+                same_size = abs(float(old.get("size") or 0) - e["size"]) < 1
+                same_mtime = (old.get("mtime_ns") == e["mtime_ns"]
+                              if "mtime_ns" in old
+                              else abs(float(old.get("mtime") or 0) - e["mtime"]) < 1.0)
+                has_metadata = (isinstance(old.get("meta_version"), (int, float))
+                                and old.get("meta_version") >= 2
+                                and all(k in old for k in ("width", "height", "vcodec",
+                                                           "acodec", "sample_rate", "channels")))
+                if same_size and same_mtime and has_metadata:
                     e["dur"] = float(old.get("dur") or 0.0)
+                    for field in ("width", "height", "vcodec", "acodec", "sample_rate", "channels"):
+                        e[field] = old.get(field, e.get(field))
                     ready.add(key)
                     reused += 1
                 else:
@@ -222,13 +261,16 @@ class ScanJob(QRunnable):
                 workers = min(PROBE_WORKERS_MAX, os.cpu_count() or 2)
                 pool = ThreadPoolExecutor(max_workers=workers)
                 try:
-                    futs = {pool.submit(probe_duration, self.exe, e["path"], 20.0, self): e
+                    futs = {pool.submit(probe_media, self.exe, e["path"], 20.0, self): e
                             for e in todo}
                     finished = 0
                     for fut in as_completed(futs):
                         e = futs[fut]
                         try:
-                            e["dur"] = float(fut.result() or 0.0)
+                            info = fut.result() or {}
+                            e["dur"] = float(info.get("dur") or 0.0)
+                            for field in ("width", "height", "vcodec", "acodec", "sample_rate", "channels"):
+                                e[field] = info.get(field, e.get(field))
                         except Exception:    # 单个探测炸了只降级这一条
                             e["dur"] = 0.0
                         done_keys.add(_norm_path(e["path"]))
@@ -248,7 +290,13 @@ class ScanJob(QRunnable):
             for e in out:
                 key = _norm_path(e["path"])
                 if key in ready or key in done_keys:
-                    new_index[key] = {"size": e["size"], "mtime": e["mtime"], "dur": e["dur"]}
+                    new_index[key] = {"size": e["size"], "mtime": e["mtime"],
+                                      "mtime_ns": e.get("mtime_ns", 0), "dur": e["dur"],
+                                      "meta_version": 2,
+                                      "width": e.get("width", 0), "height": e.get("height", 0),
+                                      "vcodec": e.get("vcodec", ""), "acodec": e.get("acodec", ""),
+                                      "sample_rate": e.get("sample_rate", 0),
+                                      "channels": e.get("channels", "")}
             poolkit.emit(sig, "done", out, new_index,
                          f"{len(out)} 个媒体文件（探测 {probed} / 复用 {reused}）"
                          f"，用时 {time.time() - t0:.2f}s{cut}")

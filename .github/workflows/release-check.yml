@@ -1,0 +1,78 @@
+name: Runtime and Package Check
+
+on:
+  workflow_dispatch:
+    inputs:
+      runtime_zip:
+        description: URL of a portable release ZIP containing _internal/runtime
+        required: true
+        type: string
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  runtime-package:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Get portable runtime ZIP
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNTIME_ZIP: ${{ inputs.runtime_zip }}
+        run: |
+          mkdir -p runtime-download
+          if [ "${{ github.event_name }}" = "release" ]; then
+            gh release download --repo "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" --pattern "*portable*.zip" --dir runtime-download
+          else
+            curl -fL "$RUNTIME_ZIP" -o runtime-download/runtime.zip
+          fi
+
+      - name: Extract and verify pinned runtime
+        shell: bash
+        run: |
+          mapfile -t archives < <(find runtime-download -name '*.zip' -print)
+          if [ "${#archives[@]}" -ne 1 ]; then
+            echo "expected exactly one runtime ZIP, found ${#archives[@]}"
+            exit 1
+          fi
+          python packaging/prepare_runtime.py "${archives[0]}"
+          python packaging/verify_runtime.py
+
+      - name: Real mpv headless IPC smoke
+        run: python tests/ci_runtime_smoke.py
+
+      - name: Build portable package
+        run: python -m PyInstaller packaging/portable.spec --noconfirm
+
+      - name: Portable package smoke
+        run: python tests/probe_portable_smoke.py "dist/LuHui播放器"
+
+      - name: Generate SBOM and checksums
+        shell: bash
+        run: |
+          version=$(python -c "import re; t=open('packaging/portable_version.txt',encoding='utf-8').read(); print(re.search(r\"u'ProductVersion', u'([^']+)'\",t).group(1))")
+          python packaging/artifact_metadata.py --dist "dist/LuHui播放器" --version "$version"
+
+      - name: Upload validated package
+        uses: actions/upload-artifact@v4
+        with:
+          name: luhui-player-validated
+          path: dist/LuHui播放器
+          if-no-files-found: error

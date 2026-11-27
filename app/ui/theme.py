@@ -492,6 +492,7 @@ QListWidget, QListView {{ background: transparent; border: none; color: {TEXT}; 
 #ToolBtn:hover {{ background: {BG_HOVER}; color: {TEXT}; }}
 #ToolBtn:pressed {{ background: {BG_ACTIVE}; }}
 #ToolBtn:checked {{ background: {BG_ACTIVE}; color: {ACCENT_TEXT}; }}
+#ToolBtn:focus {{ border: 1px solid {ACCENT}; }}
 #ToolBtn:disabled {{ color: {TEXT_FAINT}; }}
 /* 主播放键：整条控制条唯一一块象牙色实心。它不是"更大的图标按钮"，是这一行的锚。 */
 #BigPlay {{ background: {PRIMARY_FILL}; border: none; border-radius: {M.big_play // 2}px;
@@ -550,6 +551,7 @@ QPushButton {{
     padding: 8px 20px; color: {TEXT}; font-weight: 500;
 }}
 QPushButton:hover {{ background: {BG_HOVER}; border-color: {BORDER}; }}
+QPushButton:focus {{ border-color: {ACCENT}; }}
 QPushButton:pressed {{ background: {BG_ACTIVE}; }}
 QPushButton#Ghost {{ background: transparent; border: 1px solid {BORDER}; color: {TEXT_DIM}; }}
 QPushButton#Ghost:hover {{ background: {BG_HOVER}; color: {TEXT}; }}
@@ -576,6 +578,7 @@ QCheckBox::indicator {{ width: {SWITCH_W}px; height: {SWITCH_H}px;
 QCheckBox::indicator:checked {{ background: {ACCENT_FILL}; border: {SWITCH_BORDER}px solid {ACCENT_TEXT};
                                {sw_on} }}
 QCheckBox::indicator:hover {{ border-color: {TEXT_FAINT}; }}
+QCheckBox:focus::indicator {{ border-color: {ACCENT}; }}
 QCheckBox::indicator:checked:hover {{ border-color: {ACCENT}; }}
 QPushButton:disabled, QCheckBox:disabled, QRadioButton:disabled {{ color: {TEXT_FAINT}; }}
 /* 禁用态不该是一块更亮的实心片：那会让「改键」「取消」这些不能点的按钮
@@ -603,6 +606,7 @@ QProgressBar::chunk {{ background: {ACCENT}; border-radius: 2px; }}
 /* 横向把手的实际高度 = groove 高 + 2×|上下 margin|，`height` 对横向把手不生效。
    margin 由 (SLIDER_HANDLE − GROOVE_H)/2 反推，radius 取直径一半。 */
 QSlider::groove:horizontal {{ height: {GROOVE_H}px; background: {BORDER}; border-radius: {GROOVE_H // 2}px; }}
+QSlider:focus::groove:horizontal {{ background: {ACCENT}; }}
 QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: {GROOVE_H // 2}px; }}
 QSlider::handle:horizontal {{
     width: {SLIDER_HANDLE}px; height: {SLIDER_HANDLE}px;

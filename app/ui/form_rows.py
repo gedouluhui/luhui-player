@@ -327,7 +327,8 @@ class NumRow(QWidget):
         # 这一句不是"好看一点"，是把 theme.SLIDER_HANDLE 那条规则要画的东西留给它画出来。
         self.slider.setMinimumHeight(theme.SLIDER_HANDLE)
         self.slider.setCursor(Qt.PointingHandCursor)
-        self.slider.setFocusPolicy(Qt.NoFocus)
+        self.slider.setFocusPolicy(Qt.StrongFocus)
+        self.slider.setAccessibleName(spec.label)
         self.slider.valueChanged.connect(self._on_slide)
         lay.addWidget(self.slider)
 
@@ -408,7 +409,7 @@ def add_choice(box: QVBoxLayout, item: Any, parent: QWidget,
     # 字数档是随字号长的，所以这一行在任何字号档下都要得开同样的字。
     # 真正撑开下拉的是最长那一条选项（sizeHint 自己会算），这里只管"被压到时不许短成这样"。
     cb.setMinimumContentsLength(12)
-    cb.setFocusPolicy(Qt.NoFocus)
+    cb.setFocusPolicy(Qt.StrongFocus)
     for v, text in item.options:
         cb.addItem(text, v)
     cb.activated.connect(lambda _i=0, c=cb: on_change(c))
@@ -480,7 +481,7 @@ def add_check(box: QVBoxLayout, item: Any, parent: QWidget,
     row = QHBoxLayout()
     row.setSpacing(6)
     c = QCheckBox(parent)
-    c.setFocusPolicy(Qt.NoFocus)
+    c.setFocusPolicy(Qt.StrongFocus)
     c.setAccessibleName(item.label)
     c.clicked.connect(lambda _c=False, w=c: on_toggle(w.isChecked()))
     lab = _RowLabel(item.label, parent, c)

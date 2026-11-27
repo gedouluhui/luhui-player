@@ -46,6 +46,23 @@ from PyQt5.QtGui import QKeySequence
 Row = tuple[str, str, str]          # (键序列, 动作, 说明)
 Diff = dict[str, list]              # {"off": [seq...], "on": [[seq, act]...]}
 
+
+def focused_widget_owns_key(widget, key: int) -> bool:
+    """焦点控件自己需要该键时，全局快捷键让路，避免一次按键触发两件事。"""
+    from PyQt5.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox,
+                                 QLineEdit, QPlainTextEdit, QSlider, QTextEdit)
+    if isinstance(widget, (QLineEdit, QPlainTextEdit, QTextEdit)):
+        return key not in (Qt.Key_Escape, Qt.Key_Tab, Qt.Key_Backtab)
+    if isinstance(widget, QAbstractButton):
+        return key in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter)
+    if isinstance(widget, QSlider):
+        return key in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down,
+                       Qt.Key_Home, Qt.Key_End, Qt.Key_PageUp, Qt.Key_PageDown)
+    if isinstance(widget, (QComboBox, QAbstractSpinBox)):
+        return key in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right,
+                       Qt.Key_Home, Qt.Key_End, Qt.Key_PageUp, Qt.Key_PageDown)
+    return False
+
 UNKNOWN_KEY = 0x01ffffff            # C++ 里的 Qt::Key_UNKNOWN；PyQt5 没导出这个枚举值
 SHIFT_BIT = 0x02000000              # Qt::ShiftModifier
 MOD_BITS = 0x1E000000               # Shift|Control|Alt|Meta（小键盘位 0x20000000 不算修饰）
@@ -127,12 +144,14 @@ DEFAULT: tuple[Row, ...] = (
     ("Ctrl+P", "toggle_transform", "画面面板开关"),
     ("I", "toggle_stats", "统计面板开关"),
     ("Ctrl+K", "keymap_edit", "快捷键设置…"),
+    ("Ctrl+Shift+J", "subtitle_chapter", "字幕与章节工作台…"),
     ("Ctrl+S", "sleep_timer", "睡眠定时…"),
     ("Ctrl+,", "settings", "设置…"),
     ("Ctrl+O", "open_files", "打开文件…"),
     ("Ctrl+Shift+O", "open_dir", "打开文件夹…"),
     ("Ctrl+I", "media_info", "媒体信息"),
     ("F1", "help_keys", "快捷键一览"),
+    ("Ctrl+Z", "undo_queue", "撤销播放列表移除/清空"),
     ("Ctrl+W", "quit", "关闭"),
 )
 
@@ -460,10 +479,9 @@ def mirrorable(rows: Iterable[Row]) -> list[Row]:
     命中的动作是 `[]`；`activateWindow()` 把主窗抢回来立刻又是 `['burst_shot']`——
     也就是"打开截图工坊以后播放器所有快捷键都按不响"，而用户恰恰会开着工坊放片。
 
-    为什么这里敢整表镜像、连 `0`–`9` 与 `,` `.` `-` `=` 都镜像：工坊里 14 个控件
-    （两个数字框、两个下拉、一个复选、七个按钮、进度条等）**全部** `NoFocus`
-    （gif_dialog 实测），面板上没有能被敲字的输入框，所以不存在"想打 12.5 秒却跳了进度"
-    这种抢键。反过来说，哪天给工坊加了能输入的框，这一步就得改成按输入态让路。
+    为什么这里敢整表镜像、连 `0`–`9` 与 `,` `.` `-` `=` 都镜像：工具窗的输入控件现在可聚焦，
+    但主窗口的 `focused_widget_owns_key()` 会把文本输入、按钮激活键和滑轨方向键交还控件，
+    不会出现"想打 12.5 秒却跳了进度"这种抢键。
 
     两件事在这里收口，不是顺手：① **按键值筛而不是按字面串**——`keep` 是
     `{parsed("Esc"), parsed("Return"), parsed("Enter")}` 三个键值，所以用户把退出那行写成

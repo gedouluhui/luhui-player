@@ -222,21 +222,22 @@ def s6_pending_subs_path():
 def s7_watchdog_order():
     tree = ast.parse(open(os.path.join(ROOT, "app", "engine", "player.py"),
                           encoding="utf-8").read())
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "_start_watchdog":
-            calls = []
-            for sub in ast.walk(node):
-                if isinstance(sub, ast.Call):
-                    f = sub.func
-                    name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")
-                    if name in ("seek_abs", "open_files"):
-                        calls.append((name, [kw.arg for kw in sub.keywords]))
-            if any(n == "seek_abs" for n, _ in calls):
-                return False, "看门狗仍在 file-loaded 之前 seek"
-            if not any(n == "open_files" and "start_pos" in kws for n, kws in calls):
-                return False, "看门狗没把位置交给 open_files(start_pos=…)"
-            return True, ""
-    return False, "player.py 里找不到 _start_watchdog"
+    funcs = {n.name: n for n in ast.walk(tree)
+             if isinstance(n, ast.FunctionDef) and n.name in ("_start_watchdog", "_restart_watchdog")}
+    if len(funcs) != 2:
+        return False, "player.py 里找不到完整 watchdog 事务链"
+    calls = {}
+    for name, fn in funcs.items():
+        calls[name] = [sub.func.attr if isinstance(sub.func, ast.Attribute)
+                       else getattr(sub.func, "id", "")
+                       for sub in ast.walk(fn) if isinstance(sub, ast.Call)]
+    if any("seek_abs" in names for names in calls.values()):
+        return False, "看门狗仍在 file-loaded 之前 seek"
+    if "_restart_watchdog" not in calls["_start_watchdog"]:
+        return False, "看门狗没走原子重启事务"
+    if "restore_session" not in calls["_restart_watchdog"]:
+        return False, "重启事务没把完整会话交给 restore_session"
+    return True, ""
 
 
 def main() -> int:

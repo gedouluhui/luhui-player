@@ -383,6 +383,14 @@ class GifJob(QRunnable):
                 proc = poolkit.spawn(self, self.cmd, cwd=os.path.dirname(self.out),
                                      stdout=subprocess.PIPE, stderr=lfh)
                 self.proc = proc
+                if self.cancelled:
+                    try:
+                        proc.kill()
+                        proc.wait(timeout=2.0)
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
+                    self._finish(False, "已取消", keep=False)
+                    return
                 assert proc.stdout is not None
                 for raw in proc.stdout:
                     sec = parse_progress(raw.decode("ascii", "replace"))

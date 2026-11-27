@@ -111,7 +111,7 @@ class TransformPanel(QWidget):
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.scroll.setFocusPolicy(Qt.NoFocus)
+        self.scroll.setFocusPolicy(Qt.StrongFocus)
         self._body = QWidget(self)
         self._form = QVBoxLayout(self._body)
         self._form.setContentsMargins(0, 0, 6, 0)
@@ -197,7 +197,7 @@ class TransformPanel(QWidget):
         box.addWidget(self.lbl_chain)
 
         self.btn_reset = QPushButton("画面复位", self._body)
-        self.btn_reset.setFocusPolicy(Qt.NoFocus)
+        self.btn_reset.setFocusPolicy(Qt.StrongFocus)
         # 这句要说**两把键**（本页的 Ctrl+G 与第三页的 Shift+G），所以分两段各配各的动作：
         # 合成一句就得在这儿再 parse 一次"哪几个字是键名"，而那正是本轮要消灭的写法。
         bind_key_tip_parts(self.btn_reset, self.cfg, (

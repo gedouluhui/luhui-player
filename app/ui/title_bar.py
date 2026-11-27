@@ -149,7 +149,7 @@ class TitleBar(QWidget):
             # set_maximized 单点改写，挂一对 swap 会在还原时把"热点图"留在屏幕上。
             b.set_hover_icons(normal, icons.icon(icon, 14, theme.WHITE))
         form_rows.bind_key_tip(b, self._cfg, label, actions)
-        b.setFocusPolicy(Qt.NoFocus)   # 标题栏按钮不该吃走空格/回车
+        b.setFocusPolicy(Qt.StrongFocus)   # 快捷键守卫把 Space/Enter 交还焦点按钮
         if slot:
             b.clicked.connect(slot)
         return b

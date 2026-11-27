@@ -395,13 +395,19 @@ def c_last_files(w):
 def c_recent(w):
     r = w.mk(pos=0)
     r.go([A], append=True, remember=True)
+    if r.cfg["recent"]:
+        return False, "命令刚发出就记 recent：必须在真实 file-loaded 后"
+    r.player._props["path"] = A
+    r.player._on_file_loaded()
     r2 = w.mk(pos=0)
     if B in r2.cfg["recent"]:                        # 前提：r2 那一份里 B 本来不该已经在
         return False, f"前提立不住：r2 的新数据目录里 recent 已含 B（{r2.dir}）——" \
                      f"那「记没记」就不是这一次调用说了算的"
     r2.go([B], append=True, remember=False)
+    r2.player._props["path"] = B
+    r2.player._on_file_loaded()
     ok = bool(r.cfg["recent"]) and r.cfg["recent"][0] == A and B not in r2.cfg["recent"]
-    return ok, f"remember=True→recent[0]={os.path.basename(str((r.cfg['recent'] or ['（空）'])[0]))} " \
+    return ok, f"file-loaded 后 remember=True→recent[0]={os.path.basename(str((r.cfg['recent'] or ['（空）'])[0]))} " \
                f"remember=False→recent 含 B={B in r2.cfg['recent']}"
 
 
@@ -573,7 +579,7 @@ CHECKS = [
     ("E13 没有进度：不许塞 start=0.000", c_no_history),
     ("E14 空列表点添加看到一半的文件：新那条路也享受续播（start=45.000）", c_append_first_resumes),
     ("E15 last_files 记的是过滤＋绝对化之后的那份", c_last_files),
-    ("E16 recent 只在 remember=True 时记（静默腿不许污染用户的最近文件）", c_recent),
+    ("E16 recent 只在真实 file-loaded 且 remember=True 时记（静默腿不污染）", c_recent),
     ("E17 播放中一次加三支：三条全 append，队尾不插队", c_three_append),
     ("E18 换文件不许把「当前是第几条」从缓存里抹掉（真机 leg1 的根因）", c_pos_survives_start_file),
     ("E19 换文件不许把 loop-file／ab-loop-a／ab-loop-b 抹掉（内核不推第二发那三格）",

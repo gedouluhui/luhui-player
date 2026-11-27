@@ -927,11 +927,14 @@ def panel_checks() -> None:
     check("每一档都有滑轨、且没有表外的滑轨（十段＋前置＝11 根；表加了项界面漏了＝调不了）",
           sorted(p._rows) == sorted(ORDER) and len(p._rows) == len(equalizer.NUMS),
           f"滑轨={sorted(p._rows)}", fam)
-    nofocus = [k for k, w in [("滑轨", r.slider) for k, r in p._rows.items()]
-               + [("下拉", p.cb_preset), ("复位", p.btn_reset), ("滚动区", p.scroll)]
-               if w.focusPolicy() != Qt.NoFocus]
-    check("控件一律 NoFocus（方向键是窗口级快捷键，焦点落在滑轨上就是「按一下跳一格、片子也跳」）",
-          not nofocus, f"有焦点={nofocus}", fam)
+    from app.ui import keymap
+    controls = [r.slider for r in p._rows.values()] + [p.cb_preset, p.btn_reset, p.scroll]
+    nofocus = [w for w in controls if w.focusPolicy() == Qt.NoFocus]
+    unnamed = [w for w in controls if not w.accessibleName().strip()]
+    owns_left = keymap.focused_widget_owns_key(p._rows["eq_1k"].slider, Qt.Key_Left)
+    check("控件可键盘聚焦且有可访问名称，方向键优先归控件而不是抢去 seek",
+          not nofocus and not unnamed and owns_left,
+          f"无焦点={len(nofocus)} 无名={len(unnamed)} 方向键让路={owns_left}", fam)
     check("数值胶囊写的是表的写法（0 dB / +3 dB / -3 dB），界面没抄第二份格式化",
           p._rows["eq_1k"].val.text() == "0 dB"
           and equalizer.value_text("eq_1k", 3) == "+3 dB",

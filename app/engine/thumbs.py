@@ -172,7 +172,7 @@ class ThumbStore(QObject):
     def key_for(self, path: str, duration: float, width: int = THUMB_W) -> str:
         try:
             st = os.stat(path)
-            tag = f"{os.path.abspath(path)}|{st.st_size}|{int(st.st_mtime)}|{duration}|{width}"
+            tag = f"{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}|{duration}|{width}"
         except OSError:
             tag = f"{os.path.abspath(path)}|-|?|{duration}|{width}"
         return hashlib.md5(tag.encode("utf-8", "replace")).hexdigest()[:16]

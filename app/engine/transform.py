@@ -102,6 +102,7 @@ MPV_MEASURED_ON = "v0.41.0-1101-g5d85ba5fb"
 
 # 硬解帧转软件帧的那一步：只有链里真有吃不下 nv12 的滤镜时才补，且必须在最前。
 SW_PREFIX = "format=yuv420p"
+SW_PREFIX_10 = "format=yuv420p10"
 # 自动档在**配置里**长这样，在**内核里**也长这样（`no` → 回报 -2.0）。
 # 内部比对用的"自动"哨兵是负数（ratio_float 给 -1.0），和线上值不是一回事，别混用。
 ASPECT_AUTO = "no"
@@ -434,18 +435,41 @@ def chain_parts(cfg) -> list[str]:
     return out
 
 
-def build_chain(cfg) -> str:
+def build_chain(cfg, ten_bit: bool = False) -> str:
     """整条 `vf` 的值；一个滤镜都没有时返回空串（内核侧＝清空链，实测 set '' → []）。
 
-    `format=yuv420p` 只在链里真有 needs_sw 的滤镜时才补，且必须在最前——
-    实测放后面（`unsharp,format=…`）内核照样 "Impossible to convert"。
+    软件滤镜需要格式转换；10-bit 输入走 10-bit 前缀，避免把 HDR 精度压成 8-bit。
     """
     parts = chain_parts(cfg)
     if not parts:
         return ""
     if any(f.needs_sw for f in active_filters(cfg)):
-        return ",".join([SW_PREFIX] + parts)
+        return ",".join([SW_PREFIX_10 if ten_bit else SW_PREFIX] + parts)
     return ",".join(parts)
+
+
+def is_ten_bit(params: Any) -> bool | None:
+    """True=高位深，False=已确认 8-bit，None=未知（不得据此降位）。"""
+    if not isinstance(params, dict):
+        return None
+    found = False
+    for key in ("hw-pixelformat", "pixelformat", "format"):
+        text = str(params.get(key, "")).lower().replace("-", "")
+        if not text:
+            continue
+        found = True
+        if ("10bit" in text or "12bit" in text or "10le" in text or "10be" in text
+                or "12le" in text or "12be" in text):
+            return True
+        if text in ("p010", "p210", "p216", "p012", "p112", "p412",
+                    "yuv420p10", "yuv422p10", "yuv444p10", "yuv420p12",
+                    "yuv422p12", "yuv444p12", "x2rgb10le", "x2bgr10le",
+                    "rgb30", "rgb48", "x2rgb12le", "x2bgr12le"):
+            return True
+        if text in ("nv12", "nv21", "yuv420p", "yuv422p", "yuv444p", "rgb24",
+                    "bgr24", "gbrp", "gbrp8", "rgba", "bgra", "argb", "abgr"):
+            return False
+    return None if found else None
 
 
 def chain_names(cfg) -> list[str]:
@@ -480,7 +504,7 @@ def filter_failures(log_text: str) -> list[str]:
     return out
 
 
-def startup_args(cfg) -> list[str]:
+def startup_args(cfg, ten_bit: bool = False) -> list[str]:
     """启动参数：几何全部下发，链里真有滤镜时才带 --vf。
 
     为什么启动也要走这张表：只靠运行时补发的话，第一次播放前那几秒画面是"没变换"的样子，
@@ -489,7 +513,7 @@ def startup_args(cfg) -> list[str]:
     out: list[str] = []
     for s in PROPS:
         out.append(f"--{s.prop}={mpv_value(s.cfg, cfg.get(s.cfg, s.default))}")
-    chain = build_chain(cfg)
+    chain = build_chain(cfg, ten_bit=ten_bit)
     if chain:
         out.append(f"--vf={chain}")
     return out

@@ -28,6 +28,8 @@ M = theme.M
 
 # (键, 显示名)。顺序就是下拉框顺序；默认第 0 项。
 SORTS = (("mtime", "最近加入"), ("name", "名称"), ("dur", "时长"), ("size", "大小"))
+RES_FILTERS = ("全部", "4K / UHD", "1080p", "720p", "其他 / 未知")
+WATCH_FILTERS = ("全部", "未看完", "已看完", "未观看")
 # 两个范围：全部＝磁盘扫描出来的整库；最近＝真的播过的那几部（配置里的 `recent`，
 # 由 `Config.push_recent` 维护）。最近这一档**不是**一种排序：它是一次过滤，
 # 顺序固定为"最近播的在前"，所以进这一档时排序下拉置灰——留着它可选是在撒谎。
@@ -279,11 +281,13 @@ def fmt_size(n: float) -> str:
 
 class LibraryPanel(QWidget):
     sig_play_path = pyqtSignal(str)         # 双击/回车：只放这一个
+    sig_play_from_start = pyqtSignal(str)   # 清除进度后从头播放
     sig_play_list = pyqtSignal(list)        # 右键"从这项开始播全部"：整表路径
     sig_refresh = pyqtSignal()
     sig_add_root = pyqtSignal(str)
     sig_remove_root = pyqtSignal(str)
     sig_forget = pyqtSignal(str)
+    sig_clear_progress = pyqtSignal(str)
 
     def __init__(self, lib: Library, posters: PosterStore, cfg, parent=None):
         super().__init__(parent)
@@ -354,6 +358,22 @@ class LibraryPanel(QWidget):
         self.search.textChanged.connect(self._on_typed)
         root.addWidget(self.search)
 
+        filters = QHBoxLayout()
+        filters.setSpacing(6)
+        self.res_filter = QComboBox(self)
+        self.res_filter.addItems(RES_FILTERS)
+        self.res_filter.setAccessibleName("按分辨率筛选")
+        self.res_filter.setFocusPolicy(Qt.StrongFocus)
+        self.res_filter.currentIndexChanged.connect(self._rebuild)
+        self.watch_filter = QComboBox(self)
+        self.watch_filter.addItems(WATCH_FILTERS)
+        self.watch_filter.setAccessibleName("按观看状态筛选")
+        self.watch_filter.setFocusPolicy(Qt.StrongFocus)
+        self.watch_filter.currentIndexChanged.connect(self._rebuild)
+        filters.addWidget(self.res_filter)
+        filters.addWidget(self.watch_filter)
+        root.addLayout(filters)
+
         row = QHBoxLayout()
         row.setSpacing(6)
         root.addLayout(row)
@@ -374,7 +394,7 @@ class LibraryPanel(QWidget):
         self.btn_scope.setFixedSize(M.btn_s, M.btn_s)
         self.btn_scope.setToolTip("只看最近播放过的片（再点一次回到全部）")
         self.btn_scope.setAccessibleName("最近播放")
-        self.btn_scope.setFocusPolicy(Qt.NoFocus)
+        self.btn_scope.setFocusPolicy(Qt.StrongFocus)
         self.btn_scope.toggled.connect(self._on_scope_toggled)
         theme.on_accent(self.refresh_accent)
         row.addWidget(self.btn_scope)
@@ -444,7 +464,7 @@ class LibraryPanel(QWidget):
         self.empty_add.setObjectName("Primary")
         self.empty_add.setMinimumSize(120, 36)
         self.empty_add.setCursor(Qt.PointingHandCursor)
-        self.empty_add.setFocusPolicy(Qt.NoFocus)
+        self.empty_add.setFocusPolicy(Qt.StrongFocus)
         self.empty_add.clicked.connect(self._pick_root)
         row_e.addWidget(self.empty_add)
         row_e.addStretch(1)
@@ -640,7 +660,7 @@ class LibraryPanel(QWidget):
         b.setIconSize(icons.size_hint(16))
         b.setFixedSize(M.btn_s, M.btn_s)
         b.setToolTip(tip)
-        b.setFocusPolicy(Qt.NoFocus)
+        b.setFocusPolicy(Qt.StrongFocus)
         b.clicked.connect(slot)
         row.addWidget(b)
         return b
@@ -754,7 +774,13 @@ class LibraryPanel(QWidget):
         k = self._keyf()
         source = self._items if self.scope == SCOPE_ALL else self._recent_items()
         self._scope_n = len(source)
-        items = [e for e in source if not word or word in str(e.get("name", "")).lower()]
+        watch = self.cfg.watch_snapshot()
+        res_mode = self.res_filter.currentIndex() if self.res_filter else 0
+        watch_mode = self.watch_filter.currentIndex() if self.watch_filter else 0
+        items = [e for e in source
+                 if (not word or word in str(e.get("name", "")).lower())
+                 and self._match_resolution(e, res_mode)
+                 and self._match_watch(e, watch, watch_mode)]
         if self.scope == SCOPE_ALL:
             # 最近这一档的顺序就是"最近播的在前"，是数据本身的含义，不该被排序键打散。
             try:
@@ -765,9 +791,7 @@ class LibraryPanel(QWidget):
 
         self._key_items.clear()                 # 旧表随模型重置作废，定位表同步清
         self.sync_decodes = 0                   # 只统计"重建这一趟里同步解码了几张"
-        # 一次 stat 换整张进度表：逐卡调 cfg.watch_state 会为"外部有没有改过"各 stat 一次，
-        # 240 张就是 240 次。同一趟重建里这份表不会变（同线程，重建期间没有写入口）。
-        watch = self.cfg.watch_snapshot()
+        # 筛选与绘制共用上面同一份进度快照，避免逐卡重复 stat。
         cells: list[tuple] = []
         icons: list[QIcon] = []
         for e in items:
@@ -856,6 +880,40 @@ class LibraryPanel(QWidget):
             return lambda e: -float(e.get("size") or 0)
         return lambda e: -float(e.get("mtime") or 0)
 
+    @staticmethod
+    def _resolution_bucket(entry: dict) -> int:
+        try:
+            width, height = int(entry.get("width") or 0), int(entry.get("height") or 0)
+        except (TypeError, ValueError):
+            return 4
+        if width >= 3840 or height >= 2160:
+            return 1
+        if width >= 1920 or height >= 1080:
+            return 2
+        if width >= 1280 or height >= 720:
+            return 3
+        return 4
+
+    @classmethod
+    def _match_resolution(cls, entry: dict, mode: int) -> bool:
+        return mode <= 0 or cls._resolution_bucket(entry) == mode
+
+    @staticmethod
+    def _match_watch(entry: dict, watch: dict, mode: int) -> bool:
+        if mode <= 0:
+            return True
+        state = watch.get(str(entry.get("path") or ""))
+        state = state if isinstance(state, dict) else {}
+        if state.get("done"):
+            return mode == 2
+        try:
+            watched = float(state.get("pos") or 0) > 0
+        except (TypeError, ValueError):
+            watched = False
+        if watched:
+            return mode == 1
+        return mode == 3
+
     def _parts(self, e: dict, watch: dict | None = None
                ) -> tuple[str, str, float, tuple[str, str]]:
         """卡片的事实：标题、整串元信息、观看进度（0..1）、两档更短的元信息。
@@ -868,7 +926,12 @@ class LibraryPanel(QWidget):
         stem, _ext = os.path.splitext(name)
         dur = float(e.get("dur") or 0)
         dur_text = fmt_time(dur) if dur > 0 else "--:--"
-        base = f"{dur_text} · {fmt_size(e.get('size') or 0)}"
+        try:
+            height = int(e.get("height") or 0)
+        except (TypeError, ValueError):
+            height = 0
+        resolution = f"{height}p" if height else ""
+        base = " · ".join(x for x in (dur_text, resolution, fmt_size(e.get('size') or 0)) if x)
         w = (watch if watch is not None
              else self.cfg.watch_state(str(e.get("path") or ""))).get(str(e.get("path") or ""))
         w = w if isinstance(w, dict) else {}
@@ -918,17 +981,24 @@ class LibraryPanel(QWidget):
         path = str(self._shown[row].get("path") or "") if 0 <= row < len(self._shown) else ""
         m = QMenu(self)
         a_play = m.addAction("播放")
+        a_start = m.addAction("从头播放")
         a_all = m.addAction("从这项开始播放全部")
         m.addSeparator()
+        a_progress = m.addAction("清除观看进度")
+        a_progress.setEnabled(bool(self.cfg.watch_state(path)))
         a_dir = m.addAction("打开所在文件夹")
         a_forget = m.addAction("从媒体库移除")
         chosen = m.exec(self.grid.mapToGlobal(pos))
         if chosen is a_play:
             self._play(idx)
+        elif chosen is a_start and path:
+            self.sig_play_from_start.emit(path)
         elif chosen is a_all:
             paths = [str(e.get("path") or "") for e in self._shown[row:]]
             paths += [str(e.get("path") or "") for e in self._shown[:row]]
             self.sig_play_list.emit([p for p in paths if p])
+        elif chosen is a_progress and path:
+            self.sig_clear_progress.emit(path)
         elif chosen is a_dir and path:
             QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
         elif chosen is a_forget and path:

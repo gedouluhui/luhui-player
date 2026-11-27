@@ -425,6 +425,7 @@ class StatsPlayer(QObject):
     sig_info = pyqtSignal(dict)
     sig_stats = pyqtSignal(dict)
     sig_file_loaded = pyqtSignal(str)
+    sig_recent_changed = pyqtSignal(str)
 
     def __init__(self):
         super().__init__()

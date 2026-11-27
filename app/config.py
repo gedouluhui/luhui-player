@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import math
 import os
+import re
 import sys
 import time
 from typing import Any
@@ -118,10 +120,29 @@ DEFAULTS.update(transform.defaults())
 # 拼成 af 链的形状必须同源，否则"界面能拖到 ±12、内核收到 999"这种错就没有第二个地方能发现。
 DEFAULTS.update(equalizer.defaults())
 
+_NUM_SPECS = {item.cfg: item for item in tweaks.NUMS}
+_CHOICE_SPECS = {item.cfg: item for item in tweaks.CHOICES}
+_FLAG_KEYS = {item.cfg for item in tweaks.FLAGS}
+for _item in transform.PROPS:
+    if isinstance(_item, tweaks.Num):
+        _NUM_SPECS[_item.cfg] = _item
+    elif isinstance(_item, tweaks.Choice):
+        _CHOICE_SPECS[_item.cfg] = _item
+    elif isinstance(_item, tweaks.Flag):
+        _FLAG_KEYS.add(_item.cfg)
+for _filter in transform.FILTERS:
+    _item = _filter.spec
+    if isinstance(_item, tweaks.Num):
+        _NUM_SPECS[_item.cfg] = _item
+    elif isinstance(_item, tweaks.Choice):
+        _CHOICE_SPECS[_item.cfg] = _item
+    elif isinstance(_item, tweaks.Flag):
+        _FLAG_KEYS.add(_item.cfg)
+_EQ_KEYS = set(equalizer.defaults())
+_COLOR_RE = re.compile(r"^#?[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$")
+
 # 旧配置里可能留着 6 位颜色（那时还没做字幕颜色），mpv 要的是 #AARRGGBB。
 # 读进来时就归一，省得每个使用点各自记得补一遍。
-_COLOR_KEYS = ("sub_color", "sub_back_color")
-
 # 主题色在 2026-10 换过一版：旧六档是亮蓝/亮紫/荧光青绿这一族，铺在主按钮和进度条上
 # 正是"廉价"的来源。这里把老值原地迁到同色相的新档（蓝→雾蓝、紫→鸢尾……），
 # 否则设置页会把它当成"当前 #4C8DFF"的自定义色列出来，一保存就被 is_accent 拦下。
@@ -142,6 +163,7 @@ class Config:
     def __init__(self, path: str | None = None):
         self.path = path or os.path.join(DATA_DIR, "config.json")
         self.data: dict[str, Any] = dict(DEFAULTS)
+        self.invalid: dict[str, tuple[Any, Any]] = {}
         # 观看进度的读盘缓存：`_ws` 永远是"上一次落盘成功的那份"，`_ws_stamp` 是它对应的
         # 文件记号（mtime_ns + size）。记号对得上就直接用，对不上才重读——见 _load_watch_state。
         self._ws: dict[str, Any] | None = None
@@ -161,8 +183,6 @@ class Config:
                 for k, v in raw.items():
                     if k in DEFAULTS:
                         self.data[k] = v
-            for k in _COLOR_KEYS:      # 迁移：老配置里的 "#FFFFFF" 补成 "#FFFFFFFF"
-                self.data[k] = tweaks.norm_color(self.data.get(k))
             accent = self.data.get("theme_accent")
             if isinstance(accent, str):
                 self.data["theme_accent"] = _ACCENT_MIGRATION.get(accent.upper(), accent)
@@ -170,6 +190,111 @@ class Config:
             pass
         except Exception as exc:  # 损坏不阻塞启动
             self._backup_bad_file(exc)
+        self._validate()
+
+    def _reject(self, key: str, value: Any) -> Any:
+        default = DEFAULTS[key]
+        self.invalid[key] = (value, default)
+        return default
+
+    @staticmethod
+    def _bool_value(value: Any) -> tuple[bool, bool]:
+        if isinstance(value, bool):
+            return True, value
+        if isinstance(value, (int, float)) and value in (0, 1):
+            return True, bool(value)
+        if isinstance(value, str):
+            text = value.strip().lower()
+            if text in ("1", "true", "yes", "on"):
+                return True, True
+            if text in ("0", "false", "no", "off", ""):
+                return True, False
+        return False, False
+
+    def _validate(self) -> None:
+        self.invalid = {}
+        for key, default in DEFAULTS.items():
+            value = self.data.get(key, default)
+            if key in _EQ_KEYS:
+                try:
+                    number = float(value)
+                except (TypeError, ValueError):
+                    self.data[key] = self._reject(key, value)
+                    continue
+                normalized = equalizer.normalize(key, number)
+                if not math.isfinite(number) or normalized != number:
+                    self.data[key] = self._reject(key, value)
+                else:
+                    self.data[key] = normalized
+            elif key in _NUM_SPECS:
+                try:
+                    number = float(value)
+                except (TypeError, ValueError):
+                    self.data[key] = self._reject(key, value)
+                    continue
+                if not math.isfinite(number):
+                    self.data[key] = self._reject(key, value)
+                else:
+                    normalized = _NUM_SPECS[key].clamp(number)
+                    self.data[key] = normalized if normalized == number else self._reject(key, value)
+            elif key in _FLAG_KEYS or isinstance(default, bool):
+                ok, normalized = self._bool_value(value)
+                self.data[key] = normalized if ok else self._reject(key, value)
+            elif key in perf.DEFAULTS:
+                if perf.valid(key, value):
+                    self.data[key] = int(value) if key == "volume_max" else value
+                else:
+                    self.data[key] = self._reject(key, value)
+            elif key in _CHOICE_SPECS:
+                item = _CHOICE_SPECS[key]
+                if "color" in item.prop:
+                    if isinstance(value, str) and _COLOR_RE.match(value.strip()):
+                        self.data[key] = tweaks.norm_color(value)
+                    else:
+                        self.data[key] = self._reject(key, value)
+                else:
+                    allowed = {tweaks.choice_value(v) for v, _ in item.options}
+                    self.data[key] = value if tweaks.choice_value(value) in allowed else self._reject(key, value)
+            elif isinstance(default, (int, float)) and not isinstance(default, bool):
+                try:
+                    number = float(value)
+                except (TypeError, ValueError):
+                    self.data[key] = self._reject(key, value)
+                    continue
+                if not math.isfinite(number):
+                    self.data[key] = self._reject(key, value)
+                elif isinstance(default, int):
+                    self.data[key] = int(number)
+                else:
+                    self.data[key] = number
+            elif isinstance(default, str):
+                if not isinstance(value, str) or not value.strip():
+                    self.data[key] = self._reject(key, value)
+                else:
+                    self.data[key] = value
+            elif isinstance(default, list):
+                self.data[key] = value if isinstance(value, list) and all(isinstance(x, str) for x in value) else self._reject(key, value)
+            elif isinstance(default, dict):
+                self.data[key] = value if isinstance(value, dict) else self._reject(key, value)
+
+        if not _COLOR_RE.match(str(self.data.get("theme_accent", ""))):
+            self.data["theme_accent"] = self._reject("theme_accent", self.data.get("theme_accent"))
+        loop = str(self.data.get("loop_playlist", "no"))
+        if loop not in ("no", "one", "inf") and not loop.isdigit():
+            self.data["loop_playlist"] = self._reject("loop_playlist", loop)
+        try:
+            volume_max = int(self.data.get("volume_max", 200))
+            volume = int(self.data.get("volume", 100))
+            self.data["volume_max"] = volume_max
+            self.data["volume"] = min(max(volume, 0), volume_max)
+        except (TypeError, ValueError):
+            self.data["volume_max"] = self._reject("volume_max", self.data.get("volume_max"))
+            self.data["volume"] = self._reject("volume", self.data.get("volume"))
+        try:
+            speed = float(self.data.get("speed", 1.0))
+            self.data["speed"] = min(4.0, max(0.25, speed)) if speed == min(4.0, max(0.25, speed)) else self._reject("speed", speed)
+        except (TypeError, ValueError):
+            self.data["speed"] = self._reject("speed", self.data.get("speed"))
 
     def _backup_bad_file(self, exc: Exception) -> None:
         try:
@@ -251,6 +376,14 @@ class Config:
         table = dict(self._load_watch_state())      # 拷一份再改：缓存本体只等于"盘上那份"
         table[path] = {"pos": 0.0 if done else pos, "dur": duration, "ts": time.time(), "done": done}
         self._save_watch_state(table)
+
+    def clear_position(self, path: str) -> bool:
+        table = dict(self._load_watch_state())
+        existed = path in table
+        table.pop(path, None)
+        if existed:
+            self._save_watch_state(table)
+        return existed
 
     def watch_state(self, path: str) -> dict:
         """某个文件的观看记录（无记录返回 {}）。界面只读，不自己解析 watch-state。

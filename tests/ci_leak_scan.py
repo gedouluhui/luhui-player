@@ -58,7 +58,7 @@ def _walk_files(root: str):
 
 
 def _iter(root: str):
-    tracked = _git_files(root) if os.path.isdir(os.path.join(root, ".git")) else None
+    tracked = _git_files(root) if os.path.exists(os.path.join(root, ".git")) else None
     return tracked if tracked is not None else _walk_files(root)
 
 

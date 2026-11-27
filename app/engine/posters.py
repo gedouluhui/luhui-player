@@ -105,7 +105,7 @@ class PosterStore(QObject):
     def key_for(self, path: str, width: int = POSTER_W) -> str:
         try:
             st = os.stat(path)
-            tag = f"{os.path.abspath(path)}|{st.st_size}|{int(st.st_mtime)}|{width}"
+            tag = f"{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}|{width}"
         except OSError:
             tag = f"{os.path.abspath(path)}|-|?|{width}"
         return hashlib.md5(tag.encode("utf-8", "replace")).hexdigest()[:16]

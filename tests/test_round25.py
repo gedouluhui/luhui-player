@@ -200,16 +200,17 @@ def t_watchdog_restart() -> tuple[bool, str]:
     p._hwnd = 0
     p._proc = _FakeProc(1)
     p._ipc = _FakeIpc()
+    old_ipc = p._ipc
     p._restart_count = 2
     p._proc_started = time.monotonic() - 120.0
     started: list[int] = []
-    p.start = lambda hwnd, wait=10.0: (started.append(hwnd), False)[1]
+    p.begin_start = lambda hwnd, wait=10.0: (started.append(hwnd), False)[1]
     died: list[int] = []
     p.sig_died.connect(lambda c: died.append(c))
-    p._start_watchdog()
+    p._start_watchdog(p._start_gen, p._proc, p._ipc)
     p._watchdog.join(3.0)
     pump(30)     # sig_died 从看门狗线程走队列投递；不转一圈事件循环就看不见
-    long_ok = started == [0] and p._ipc.closed == 1 and p._restart_count == 1 and died == [1]
+    long_ok = started == [0] and old_ipc.closed == 1 and p._restart_count == 1 and died == [1]
 
     p2 = MpvPlayer(cfg)
     p2._quitting = False
@@ -220,11 +221,11 @@ def t_watchdog_restart() -> tuple[bool, str]:
     p2._proc_started = time.monotonic() - 5.0
     started2: list[int] = []
     p2.start = lambda hwnd, wait=10.0: (started2.append(hwnd), False)[1]
-    p2._start_watchdog()
+    p2._start_watchdog(p2._start_gen, p2._proc, p2._ipc)
     p2._watchdog.join(3.0)
     short_ok = started2 == [] and p2._ipc.closed == 0 and p2._restart_count == 2
     return long_ok and short_ok, (
-        f"久跑后重启={long_ok}（started={started} close={p._ipc.closed} n={p._restart_count}）"
+        f"久跑后重启={long_ok}（started={started} close={old_ipc.closed} n={p._restart_count}）"
         f" 短跑不重置={short_ok}")
 
 

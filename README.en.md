@@ -39,8 +39,11 @@ No Electron, no web view, no network, no DRM, no telemetry.
   bilingual second track, 0.1 s delay steps (`J` / `Shift+J`)
 - Picture page (`Ctrl+P`): aspect ratio, crop, rotate, panscan, pan, mirror, sharpen, denoise, deband —
   12 adjustments (6 geometry + 6 enhancement) applied as one filter-chain replacement
-- Media library, single instance (a second double-click hands the file to the running window),
+- Media library with resolution/codec/audio metadata, recent playback, resume controls, and combined
+  resolution/watch-state filters; single instance (a second double-click hands the file to the running window),
   crash log, mpv log, screenshot / GIF export
+- Subtitle and chapter workbench (`Ctrl+Shift+J`): search subtitle text or chapter titles, jump to a cue,
+  highlight the current cue/chapter, and shift all subtitles by ±0.1 s
 
 ## Run from source
 
@@ -80,10 +83,16 @@ standalone. When swapping the engine, update the manifest and the version line i
 
 `.github/workflows/ci.yml` runs on `windows-latest`: `compileall` over the whole tree, a leak scan that
 forbids personal absolute paths (`tests/ci_leak_scan.py`), and the full offline suite
-(`tests/ci_offline.py` — 23 scripts / 377 checks, offscreen, isolated data dir, per-test timeout).
+(`tests/ci_offline.py` — script and check counts are printed by the runner, offscreen, isolated data dir, per-test timeout).
 Scripts that need a real mpv/ffmpeg, local before-change baselines, generated launchers, psutil or
 nvidia-smi (`test_usage.py`) stay local as probes; `pytest.ini` separates `unit` from `probe`.
 The equalizer runs its no-kernel half in CI.
+
+`.github/workflows/release-check.yml` is the separate real-runtime/package gate. On a published Release or a
+manual portable-ZIP URL it safely extracts and verifies the pinned mpv/ffmpeg runtime, runs real IPC and
+media-metadata smoke tests, builds the portable package, runs its hidden-launch smoke test, and emits
+`SBOM.json` plus `SHA256SUMS.txt`. No code-signing certificate is configured, so this workflow does not
+claim unsigned artifacts are signed.
 
 ## Something is wrong? Run the doctor first
 
@@ -104,7 +113,7 @@ The count is whatever the report's own summary line says; don't trust the number
 | `data\logs\crash.log` | traceback of an uncaught exception — the only clue for "it just vanished" |
 | `data\logs\mpv.log` | engine log |
 | `data\cache\` | timeline thumbnails, library covers (LRU, auto-cleaned) |
-| `data\library.json` | library index: scanned files and durations |
+| `data\library.json` | library index: files, duration, resolution, codecs and audio metadata |
 | `data\watch-state.json` | resume positions |
 | `截图\` | still frames and GIFs |
 

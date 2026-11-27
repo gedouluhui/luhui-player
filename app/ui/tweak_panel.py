@@ -11,9 +11,8 @@
 拖动途中不 confirm：那会给每次 valueChanged 都补一次同步往返，UI 线程等 mpv 应答，
 滑块手感变成一格一顿。所以只有 `isSliderDown()` 为假时才确认。
 
-控件一律 `setFocusPolicy(Qt.NoFocus)`：主窗口的方向键是窗口级快捷键（←/→ 进退 5 秒），
-焦点落在滑块或下拉上时那两条会同时生效——"按一下跳 5 秒，同时字幕延迟 +0.1"。
-音量条早就这么处理过，这里同理。
+控件保留键盘焦点；主窗口的快捷键守卫会把输入控件的方向键/空格优先交还控件，
+避免「按一下跳 5 秒，同时字幕延迟 +0.1」。
 
 滑轨那一行（标题+数值+QSlider）在 `form_rows.NumRow`：画面页（`transform_panel`）
 的充满/平移/锐化/降噪/去带用的是同一根轨，量纲换算（float+step ↔ 整数格）抄两份
@@ -64,7 +63,7 @@ class TweakPanel(QWidget):
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.scroll.setFocusPolicy(Qt.NoFocus)
+        self.scroll.setFocusPolicy(Qt.StrongFocus)
         self._body = QWidget(self)
         self._form = QVBoxLayout(self._body)
         self._form.setContentsMargins(0, 0, 6, 0)
@@ -144,7 +143,7 @@ class TweakPanel(QWidget):
         for spec in tweaks.EQ:
             self._add_num(box, spec)
         self.btn_reset = QPushButton("画面复位", self._body)
-        self.btn_reset.setFocusPolicy(Qt.NoFocus)
+        self.btn_reset.setFocusPolicy(Qt.StrongFocus)
         # 键名那半句从生效表算，不在这里抄：抄死的「（Shift+G）」在用户把这把键改掉之后
         # 会继续教人按一把不响的键，而悬停提示正是"忘了按哪个键"的人才去读的地方。
         bind_key_tip(self.btn_reset, self.cfg,
@@ -183,11 +182,11 @@ class TweakPanel(QWidget):
         # 原来钉 156px 时整行的最小需求是 274px，正好比侧栏视口宽 6px 掉出去。
         self.cb_device.setMinimumContentsLength(12)
         self.cb_device.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.cb_device.setFocusPolicy(Qt.NoFocus)
+        self.cb_device.setFocusPolicy(Qt.StrongFocus)
         self.cb_device.activated.connect(self._on_device)
         row.addWidget(self.cb_device, 1)
         self.btn_dev = QPushButton("刷新", self._body)
-        self.btn_dev.setFocusPolicy(Qt.NoFocus)
+        self.btn_dev.setFocusPolicy(Qt.StrongFocus)
         self.btn_dev.setToolTip("重新向内核询问设备列表（插了耳机/切了输出后点一下）")
         self.btn_dev.clicked.connect(self.refresh_devices)
         row.addWidget(self.btn_dev)
@@ -199,7 +198,7 @@ class TweakPanel(QWidget):
         self.btn_ab_b = QPushButton("设 B", self._body)
         self.btn_ab_c = QPushButton("清除", self._body)
         for b in (self.btn_ab_a, self.btn_ab_b, self.btn_ab_c):
-            b.setFocusPolicy(Qt.NoFocus)
+            b.setFocusPolicy(Qt.StrongFocus)
             ab.addWidget(b)
         box.addLayout(ab)
         self.btn_ab_a.clicked.connect(lambda: self._on_ab("a"))

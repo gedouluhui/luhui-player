@@ -169,7 +169,7 @@ class SleepDialog(AppDialog):
             b = QPushButton(str(m), self)
             b.setObjectName("PageAction")
             b.setFixedWidth(38)
-            b.setFocusPolicy(Qt.NoFocus)
+            b.setFocusPolicy(Qt.StrongFocus)
             b.setToolTip(f"{m} 分钟")
             b.clicked.connect(lambda _c=False, v=m: self.spin.setValue(v))
             quick.addWidget(b)
@@ -185,18 +185,18 @@ class SleepDialog(AppDialog):
         for k, text in ACTIONS:
             self.cb_action.addItem(text, k)
         self.cb_action.setCurrentIndex(max(0, [k for k, _ in ACTIONS].index(timer.action())))
-        self.cb_action.setFocusPolicy(Qt.NoFocus)
+        self.cb_action.setFocusPolicy(Qt.StrongFocus)
         act.addWidget(self.cb_action, 1)
         lay.addLayout(act)
 
         lay.addStretch(1)
         row = QHBoxLayout()
         self.btn_off = QPushButton("取消定时", self)
-        self.btn_off.setFocusPolicy(Qt.NoFocus)
+        self.btn_off.setFocusPolicy(Qt.StrongFocus)
         self.btn_off.clicked.connect(self._cancel)
         self.btn_on = QPushButton("启用", self)
         self.btn_on.setObjectName("Primary")
-        self.btn_on.setFocusPolicy(Qt.NoFocus)
+        self.btn_on.setFocusPolicy(Qt.StrongFocus)
         self.btn_on.clicked.connect(self._apply)
         # 「取消定时」和「启用」分居两端：它们是一对相反动作，挨着放很容易点反。
         row.addWidget(self.btn_off)
@@ -216,7 +216,7 @@ class SleepDialog(AppDialog):
         s.setRange(MINUTES_MIN, MINUTES_MAX)
         s.setValue(30)
         s.setSuffix(" 分钟")
-        s.setFocusPolicy(Qt.NoFocus)
+        s.setFocusPolicy(Qt.StrongFocus)
         return s
 
     def _repaint_state(self) -> None:
