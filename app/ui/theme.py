@@ -104,8 +104,13 @@ PROGRESS_FILL = "#7A8592"        # 导出进度用冷灰，不冒充品牌状态
 # 玻璃材质：不依赖真正的窗口透明合成，避免 mpv 原生子窗口黑屏。
 GLASS_TOP = "#FFFFFF"
 GLASS_BOTTOM = "#EDF1F5"
+GLASS_REFRACTION = "#DFE8F2"      # 冷灰蓝的“折射底”，与平面 BG_RAISE 拉开层次
+GLASS_SPECULAR = "#FFFDF7"        # 指针处的暖白高光核心
+GLASS_EDGE = "#FFFFFF"            # 1–2px 上边缘受光
 GLASS_HIGHLIGHT = "rgba(255, 255, 255, 210)"
 GLASS_BORDER = "rgba(255, 255, 255, 170)"
+AURORA_ACCENT = "#8ED8C2"         # 极低透明度的极光色带，不抢用户主色
+AURORA_ACCENT_SOFT = "#D8F1E8"
 HAIRLINE = "rgba(32, 37, 44, 16)"
 FOCUS_FILL = "rgba(255, 255, 255, 140)"
 SHADOW = "#1E293B"
