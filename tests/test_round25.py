@@ -48,6 +48,7 @@ atexit.register(lambda: shutil.rmtree(TMP, ignore_errors=True))
 sys.path.insert(0, ROOT)
 
 from PyQt5.QtCore import QEvent, QObject, Qt, pyqtSignal                # noqa: E402
+from PyQt5.QtGui import QColor                                         # noqa: E402
 from PyQt5.QtWidgets import QApplication, QWidget                       # noqa: E402
 
 from app import config as cfgmod                                        # noqa: E402
@@ -603,6 +604,44 @@ def t_accent_refresh() -> tuple[bool, str]:
         pump(20)
 
 
+def t_aurora_action_volume_contract() -> tuple[bool, str]:
+    """主操作/音量同 Aurora 色相；六档用户色不改信号，把手仍为低饱和石墨。"""
+    original = theme.ACCENT
+    signal = theme.ACCENT_TEXT
+    primary = theme.PRIMARY_FILL
+    try:
+        def hue_gap(a: str, b: str) -> int:
+            delta = abs(QColor(a).hue() - QColor(b).hue())
+            return min(delta, 360 - delta)
+
+        bad: list[str] = []
+        for token in ("PRIMARY_FILL", "PRIMARY_FILL_HOVER", "PRIMARY_FILL_DOWN"):
+            color = QColor(getattr(theme, token))
+            if hue_gap(color.name(), theme.AURORA_ACCENT) >= 18 or color.saturation() <= 120:
+                bad.append(token)
+        if hue_gap(theme.SLIDER_FILL, theme.AURORA_ACCENT) >= 18:
+            bad.append("SLIDER_FILL")
+        if theme.contrast(theme.SLIDER_FILL, theme.BORDER) < 3.0:
+            bad.append("音量轨道对比")
+        if abs(QColor(primary).lightness() - QColor(theme.SLIDER_FILL).lightness()) < 12:
+            bad.append("主操作与音量亮度差不足")
+        if theme.contrast(theme.PRIMARY_INK, theme.PRIMARY_FILL_HOVER) < 4.5:
+            bad.append("主按钮白字对比")
+        for color, label in theme.ACCENTS:
+            theme.set_accent(color)
+            if theme.ACCENT_TEXT != signal or theme.PRIMARY_FILL != primary:
+                bad.append(f"用户色{label}改写信号")
+            if hue_gap(theme.ACCENT_TEXT, theme.AURORA_ACCENT) >= 18:
+                bad.append(f"用户色{label}带偏时间轴")
+        for token in ("SLIDER_HANDLE_COLOR", "SLIDER_HANDLE_HOVER", "SLIDER_HANDLE_DOWN"):
+            handle = QColor(getattr(theme, token))
+            if handle.saturation() > 80 or handle.lightness() >= 130:
+                bad.append(token)
+        return not bad, "；".join(bad) if bad else "Aurora 色相/亮度/对比契约成立"
+    finally:
+        theme.set_accent(original)
+
+
 def t_pressed_states() -> tuple[bool, str]:
     """按下档必须存在且和悬停档不同（滑轨/窗钮/幽灵按钮）。"""
     sheet = theme.set_accent(theme.ACCENT_DEFAULT)
@@ -659,6 +698,7 @@ def main() -> int:
     check("对比度：弱化文字过 AA", t_faint_contrast)
     check("OSD：长文本中间省略", t_osd_elide)
     check("主色：logo/胶囊/选中图标保持中性", t_accent_refresh)
+    check("Aurora：主操作/音量同色相不同亮度，六档用户色不改信号", t_aurora_action_volume_contract)
     check("QSS：滑轨/窗钮/幽灵按钮有按下档", t_pressed_states)
     check("图标：DPR 跟随屏幕并进缓存键", t_icon_dpr)
 

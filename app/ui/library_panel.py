@@ -383,8 +383,7 @@ class LibraryPanel(QWidget):
         self.sort.currentIndexChanged.connect(self._rebuild)
         row.addWidget(self.sort)
         # 范围开关：时钟图标 + 勾选态。不放文字是因为这一行在 240 宽的侧栏里已经
-        # 排着排序下拉和状态读数；图标按钮只在勾选时亮成主色，名实由 tooltip 与
-        # 状态行那四个字（「最近播放」）一起说。
+        # 排着排序下拉和状态读数；选中图标保持石墨中性，Aurora 只留给卡片边线与进度。
         self.btn_scope = QToolButton(self)
         self.btn_scope.setObjectName("ToolBtn")
         self.btn_scope.setCheckable(True)
@@ -396,7 +395,6 @@ class LibraryPanel(QWidget):
         self.btn_scope.setAccessibleName("最近播放")
         self.btn_scope.setFocusPolicy(Qt.StrongFocus)
         self.btn_scope.toggled.connect(self._on_scope_toggled)
-        theme.on_accent(self.refresh_accent)
         row.addWidget(self.btn_scope)
         row.addStretch(1)
         self.lbl_status = _label("未扫描", self, "AppTitle")
@@ -563,14 +561,8 @@ class LibraryPanel(QWidget):
         self._rebuild()
 
     def _paint_scope_icon(self) -> None:
-        on = self.btn_scope.isChecked()
-        self.btn_scope.setIcon(icons.icon("history", 16,
-                                          theme.ACCENT_TEXT_TEXT if on else theme.TEXT_DIM,
-                                          theme.ACCENT_TEXT if on else theme.TEXT))
-
-    def refresh_accent(self) -> None:
-        # 勾选态的图标颜色是主色派生值，换主题后旧位图还挂在缓存键的另一侧。
-        self._paint_scope_icon()
+        # 选中工具图标与 logo/倍速胶囊一样保持中性；勾选态由玻璃底与 tooltip 表达。
+        self.btn_scope.setIcon(icons.icon("history", 16, theme.TEXT_DIM, theme.TEXT))
 
     @staticmethod
     def _path_key(p: str) -> str:

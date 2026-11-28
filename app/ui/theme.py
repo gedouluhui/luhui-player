@@ -4,7 +4,7 @@
 
   · 表面层用暖灰背景、半透明白色渐变、细发丝边和柔和阴影表达玻璃材质；
   · 文字层用石墨深灰，主次清楚，不使用刺眼纯白，也不使用营销式衬线大字；
-  · 信号层只保留主时间轴和极小状态点，参数控件全部使用低对比中性色；
+  · 信号层使用固定 Aurora 蓝：主操作、时间轴与音量同色相但不同亮度；
   · 键盘焦点不画环、不画边框，只轻微改变填充或把手尺寸。
 
 三条容易踩的规矩，都在这文件里踩过：
@@ -43,17 +43,21 @@ TEXT_DIM = "#485260"      # 次要：读数、说明、未选中页签
 TEXT_FAINT = "#4F5B68"
 
 # ---- 信号 ----
-ACCENT_DEFAULT = "#8BC9A3"      # 芦荟绿：只做极小面积状态
+AURORA_ACCENT = "#0A84FF"         # Aurora 主蓝：玻璃色散与主操作色相基准
+AURORA_ACCENT_SOFT = "#5AC8FA"    # Aurora 辅蓝：下/右边缘色散
+ACCENT_DEFAULT = "#8BC9A3"      # 芦荟绿：用户选择面，不改 Aurora 信号
 DANGER = "#C43D3D"
 OK = "#2F7D55"
 
-PRIMARY_FILL = "#343B46"
-PRIMARY_FILL_HOVER = "#424B57"
-PRIMARY_FILL_DOWN = "#272E37"
-PRIMARY_INK = "#F8F9FB"
+# 主操作三态都从 Aurora 主蓝压深，白字对最亮的受光端仍有 4.58:1。
+# 它们是渐变端点，不是整块纯蓝：qss() 用 HOVER → FILL 形成玻璃明暗层。
+PRIMARY_FILL = "#0066D6"
+PRIMARY_FILL_HOVER = "#0A72E8"
+PRIMARY_FILL_DOWN = "#0056BD"
+PRIMARY_INK = "#FFFFFF"
 
 # 主题色的可选值：设置页从这一份取，别在 UI 里另抄一遍色号。
-# 六支都压过明度、带一点灰：它们只用来做状态，不铺大面积，所以可以比品牌色更克制。
+# 六支只派生文本选择等用户选择面；Aurora 信号与主操作不随这些身份色改变。
 ACCENTS: tuple[tuple[str, str], ...] = (
     ("#8BC9A3", "芦荟"),
     ("#D2B27C", "香槟"),
@@ -86,19 +90,20 @@ def is_accent(color: str) -> bool:
     c = normalize_accent(color)
     return any(str(c).upper() == v.upper() for v, _ in ACCENTS) and QColor(c).isValid()
 
-# 这几份是运行时可变的"同一个主色的三种用途"（set_accent 一次算全），其余令牌是常量
-ACCENT = ACCENT_DEFAULT          # 原色：主时间轴、当前页签与小状态点
-ACCENT_FILL = "#4E705B"          # 当**底色**铺白字用（开关"开"那一档；对比度闸门压深的绿）
-ACCENT_FILL_HOVER = "#567B64"    # 上面那个的悬停档，仍保证白字达标
-ACCENT_FILL_DOWN = "#48694F"     # 按下档：必须比静态档更深，"按下去了"不能靠猜
-ACCENT_TEXT = "#8BC9A3"          # 当**文字/细线**用在深色板上（选中页签、当前曲目）
+# 用户主色只派生选择面；Aurora 信号 token 固定，六档用户色不能把时间轴带离主操作色系。
+ACCENT = ACCENT_DEFAULT          # 用户选择色：文本选中等选择面
+ACCENT_FILL = "#4E705B"          # 用户色当**底色**铺白字用
+ACCENT_FILL_HOVER = "#567B64"
+ACCENT_FILL_DOWN = "#48694F"
+ACCENT_TEXT = "#075AAE"          # _fit_text(AURORA_ACCENT, BG_ACTIVE)：固定 Aurora 细线/文字，4.51:1
 
-# 参数控件不与品牌色抢注意力：滑轨、开关和导出进度使用中性层。
-SLIDER_FILL = "#4F5B68"          # 对轨道 3.45:1，清晰但不刺眼
+# 参数控件不与主操作抢注意力：音量填充是压暗的蓝灰，把手/开关/导出进度保持中性层。
+# 双极滑轨仍覆盖为透明，只有普通/音量滑轨的已填充段使用这份 Aurora 蓝灰。
+SLIDER_FILL = "#3F5F7D"          # Aurora 同色相，对轨道 3.32:1，亮度明显低于主按钮
 SLIDER_HANDLE_COLOR = "#343B46"
 SLIDER_HANDLE_HOVER = "#272E37"
 SLIDER_HANDLE_DOWN = "#56616E"
-SWITCH_FILL = "#C9D1DC"          # 开启轨道仍属浅色表面层
+SWITCH_FILL = "#858D96"          # 中性玻璃轨道：白把手对其 3.36:1，不铺 Aurora 蓝
 PROGRESS_FILL = "#7A8592"        # 导出进度用冷灰，不冒充品牌状态
 
 # 玻璃材质：不依赖真正的窗口透明合成，避免 mpv 原生子窗口黑屏。
@@ -109,8 +114,6 @@ GLASS_SPECULAR = "#FFFDF7"        # 指针处的暖白高光核心
 GLASS_EDGE = "#FFFFFF"            # 1–2px 上边缘受光
 GLASS_HIGHLIGHT = "rgba(255, 255, 255, 210)"
 GLASS_BORDER = "rgba(255, 255, 255, 170)"
-AURORA_ACCENT = "#0A84FF"         # Aurora 主蓝：极淡色带与上/左边缘色散
-AURORA_ACCENT_SOFT = "#5AC8FA"    # Aurora 辅蓝：下/右边缘色散
 HAIRLINE = "rgba(32, 37, 44, 16)"
 FOCUS_FILL = "rgba(255, 255, 255, 140)"
 SHADOW = "#1E293B"
@@ -378,12 +381,12 @@ def notify_accent() -> None:
 
 
 def set_accent(color: str) -> str:
-    """改主色令牌并返回新的全局样式表；调用方负责 app.setStyleSheet(返回值)。
+    """改用户选择色并返回新的全局样式表；调用方负责 app.setStyleSheet(返回值)。
 
-    一个主色在这里会派生出**三份**用途不同的值（原色/填充/文字），因为"色相身份"和
-    "铺上去还得读得清"是两件事。
+    ACCENT/ACCENT_FILL 跟随用户选择；ACCENT_TEXT 是固定 Aurora 信号，不随六档用户色漂移。
+    主操作与音量因此始终同色相，而选择面仍保留用户的身份色。
     """
-    global ACCENT, ACCENT_FILL, ACCENT_FILL_HOVER, ACCENT_FILL_DOWN, ACCENT_TEXT
+    global ACCENT, ACCENT_FILL, ACCENT_FILL_HOVER, ACCENT_FILL_DOWN
     color = normalize_accent(color)
     c = QColor(color or ACCENT_DEFAULT)
     if not c.isValid():
@@ -393,7 +396,6 @@ def set_accent(color: str) -> str:
     # 按下档从填充档**往深**走一档：Qt 的 QSS 没有 darken()，六档主色各自压深才是
     # "同一色相、按下去更实"；直接复用 HOVER 会让按下看起来像悬停。
     ACCENT_FILL_DOWN = QColor(ACCENT_FILL).darker(108).name()
-    ACCENT_TEXT = _fit_text(ACCENT)
     return qss()
 
 
@@ -411,7 +413,14 @@ def qss() -> str:
     glass_soft = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, "
                   "stop:0 rgba(255, 255, 255, 120), stop:1 rgba(255, 255, 255, 40))")
     primary = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, "
-               f"stop:0 {PRIMARY_FILL_HOVER}, stop:1 {PRIMARY_FILL})")
+               f"stop:0 {PRIMARY_FILL_HOVER}, stop:0.55 {PRIMARY_FILL_HOVER}, "
+               f"stop:1 {PRIMARY_FILL})")
+    primary_hover = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, "
+                     f"stop:0 {PRIMARY_FILL_HOVER}, stop:0.55 {PRIMARY_FILL_HOVER}, "
+                     f"stop:1 {QColor(PRIMARY_FILL).lighter(110).name()})")
+    primary_down = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, "
+                    f"stop:0 {PRIMARY_FILL_DOWN}, stop:0.55 {PRIMARY_FILL_DOWN}, "
+                    f"stop:1 {QColor(PRIMARY_FILL_DOWN).darker(105).name()})")
     return f"""
 * {{ outline: none; font-family: {FONT_UI}; }}
 QWidget {{ color: {TEXT}; font-size: 13px; background: transparent; }}
@@ -510,11 +519,11 @@ QListWidget, QListView {{ background: transparent; border: none; color: {TEXT}; 
 #ToolBtn:checked {{ background: rgba(255, 255, 255, 170); color: {TEXT}; }}
 #ToolBtn:focus {{ background: {FOCUS_FILL}; color: {TEXT}; }}
 #ToolBtn:disabled {{ color: {TEXT_FAINT}; }}
-/* 主播放键：整条控制条唯一一块石墨实心。 */
+/* 主播放键：整条控制条唯一一块 Aurora 蓝玻璃实心。 */
 #BigPlay {{ background: {primary}; border: none; border-radius: {M.big_play // 2}px;
            color: {PRIMARY_INK}; }}
-#BigPlay:hover {{ background: {PRIMARY_FILL_HOVER}; }}
-#BigPlay:pressed {{ background: {PRIMARY_FILL_DOWN}; }}
+#BigPlay:hover {{ background: {primary_hover}; }}
+#BigPlay:pressed {{ background: {primary_down}; }}
 #BigPlay:disabled {{ background: {BG_HOVER}; color: {TEXT_FAINT}; }}
 /* 数值读数：半透明玻璃胶囊，不排成一列亮白方块。 */
 #Chip {{ background: rgba(255, 255, 255, 150); border: 1px solid {HAIRLINE};
@@ -572,8 +581,8 @@ QPushButton#Ghost:hover {{ background: rgba(255, 255, 255, 170); color: {TEXT}; 
 QPushButton#Ghost:pressed {{ background: {BG_ACTIVE}; color: {TEXT}; }}
 QPushButton#Primary {{ background: {primary}; border: 1px solid {PRIMARY_FILL};
                        color: {PRIMARY_INK}; font-weight: 600; }}
-QPushButton#Primary:hover {{ background: {PRIMARY_FILL_HOVER}; border-color: {PRIMARY_FILL_HOVER}; }}
-QPushButton#Primary:pressed {{ background: {PRIMARY_FILL_DOWN}; border-color: {PRIMARY_FILL_DOWN}; }}
+QPushButton#Primary:hover {{ background: {primary_hover}; border-color: {PRIMARY_FILL_HOVER}; }}
+QPushButton#Primary:pressed {{ background: {primary_down}; border-color: {PRIMARY_FILL_DOWN}; }}
 /* 主按钮的禁用档必须点名 id：`QPushButton:disabled` 的特异度低于 `#Primary`。 */
 QPushButton#Primary:disabled {{ background: {BG_HOVER}; border-color: {BORDER}; color: {TEXT_FAINT}; }}
 /* 页脚/页头的小命令：比正文按钮矮一档，仍保留描边，和"读数胶囊"不是同一种东西。 */
@@ -593,6 +602,7 @@ QCheckBox::indicator:checked {{ background: {SWITCH_FILL}; border: {SWITCH_BORDE
                                {sw_on} }}
 QCheckBox::indicator:hover {{ border-color: rgba(32, 37, 44, 42); }}
 QCheckBox:focus::indicator {{ background: rgba(255, 255, 255, 210); }}
+QCheckBox:focus::indicator:checked {{ background: {SWITCH_FILL}; }}
 QCheckBox::indicator:checked:hover {{ border-color: rgba(32, 37, 44, 54); }}
 QPushButton:disabled, QCheckBox:disabled, QRadioButton:disabled {{ color: {TEXT_FAINT}; }}
 /* 禁用态不该是一块更亮的实心片：那会让「改键」「取消」这些不能点的按钮
@@ -651,7 +661,7 @@ QGroupBox {{ border: 1px solid {HAIRLINE}; background: rgba(255, 255, 255, 90); 
 QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 4px; }}
 QTabBar::tab {{ background: transparent; padding: 8px 16px; color: {TEXT_DIM};
                border-bottom: 2px solid transparent; }}
-QTabBar::tab:selected {{ color: {TEXT}; border-bottom: 2px solid {ACCENT_TEXT}; }}
+QTabBar::tab:selected {{ color: {TEXT}; border-bottom: 2px solid {BORDER}; }}
 QPlainTextEdit, QTextEdit {{ background: {BG_RAISE}; border: 1px solid {HAIRLINE};
                             border-radius: {RADIUS['card']}px; color: {TEXT_DIM};
                             selection-background-color: {ACCENT_FILL}; selection-color: {WHITE}; }}

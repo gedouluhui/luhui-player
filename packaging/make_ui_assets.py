@@ -10,13 +10,11 @@ background/border，Qt 就**不再画原生那一样东西**（实测：勾上�
 （padding 在 indicator 上不生效，实测过）。把手要"关在左、开在右"，就得让它落在画布的
 不同位置上——所以两态各一张画布，画布尺寸与轨道内容区同比例，Qt 缩放时不产生位移。
 
-画的内容刻意保持"与主色无关"：把手是近白的哑面圆，不掺任何主题色。因为轨道那一圈的
-主色已经被对比度闸门压到"白字 ≥5.2:1"（见 theme._fit_fill），六档主色深浅差得远，
-把手只有保持同一份近白才在六档上都读得清。
+画的内容刻意保持"与主色无关"：把手是纯白哑面圆，不掺任何主题色。开启轨道使用中性
+玻璃灰（见 theme.SWITCH_FILL），白把手对其保持 ≥3:1；Aurora 蓝只属于主操作与信号层。
 
-（曾经还有第三样：勾选框里那颗对勾 `check.png`。布尔项改成开关之后没人引它了，
-留着就是"盘上有张图、代码里没有它"的那种死资产，已连同 make_check 一起摘掉，
-退役件挪到 tests/out/pre-r12-20261012/ 存着。）
+（第三样 `check.png` 不用于布尔开关，而由 QMenu 的复选菜单项使用；箭头与对勾都保持
+深石墨，避免浅色玻璃菜单里出现白色或 Aurora 蓝字形。）
 
 用法：python packaging/make_ui_assets.py        （幂等，重跑覆盖）
 """
@@ -36,9 +34,9 @@ SW_W, SW_H = 38, 22         # 轨道的逻辑尺寸（和 theme.SWITCH_W/H 必�
 KNOB_D = 18                 # 把手直径 = 轨道高 − 上下各 2 的呼吸位
 KNOB_INSET = 2              # 把手边缘到轨道边缘的距离
 
-KNOB_TOP = "#F3F5F9"        # 哑面：上沿略亮、下沿略暗，单调下降
-KNOB_BOTTOM = "#DFE3EB"     # 最小通道 223，离"近白"判据的 190 还有一截余量
-KNOB_RIM = "#C9CED8"        # 一圈收边：把手压在 BG_HOVER（浅档）上时靠这条边分得开
+KNOB_TOP = "#FFFFFF"        # 纯白哑面：不随六档用户色变化
+KNOB_BOTTOM = "#F8FAFC"     # 下沿仅冷一档，中心仍保持近白
+KNOB_RIM = "#3B4450"        # 深石墨细收边：抗锯齿后仍在未开启浅轨上 ≥3:1
 
 
 def make_switch(path: str, on: bool) -> None:
@@ -77,8 +75,8 @@ def make_switch(path: str, on: bool) -> None:
 # 小箭头/对勾：24×24 的逻辑网格画成 48×48，QSS 再缩到 10~14px 显示。
 # 和 `app/ui/icons.py` 的矢量图标同一套坐标，改一处口径两边不会漂。
 GLYPH_SCALE = 2
-GLYPH_DIM = "#5E6875"       # TEXT_DIM
-GLYPH_TEXT = "#3B4450"      # 浅色玻璃上的勾选记号
+GLYPH_DIM = "#3B4450"       # 深石墨箭头：浅色玻璃上可读，不抢 Aurora 信号
+GLYPH_TEXT = "#20252C"      # 深石墨勾选记号
 
 
 def make_glyph(path: str, points: list[tuple[float, float]], color: str,

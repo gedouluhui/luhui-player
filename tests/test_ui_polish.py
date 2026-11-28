@@ -368,23 +368,25 @@ def _same(a: str, b: str, tol: int = 3) -> bool:
             and abs(ca.blue() - cb.blue()) <= tol)
 
 
-def sample_fill(btn: QPushButton) -> str:
+def sample_fill(btn: QPushButton, y: int | None = None) -> str:
     """读按钮底色：取左侧 padding 内一点，避开文字和圆角。"""
     img = btn.grab().toImage()
     dpr = max(1.0, float(img.devicePixelRatio()))
     x = int(10 * dpr)
-    y = int(btn.height() * 0.5 * dpr)
-    return img.pixelColor(min(x, img.width() - 1), min(y, img.height() - 1)).name().upper()
+    py = int((btn.height() * 0.5 if y is None else y) * dpr)
+    return img.pixelColor(min(x, img.width() - 1), min(py, img.height() - 1)).name().upper()
 
 
 def theme_measure() -> dict:
     btn = QPushButton("导出", None)
     btn.setObjectName("Primary")
+    btn.setAttribute(Qt.WA_DontShowOnScreen, True)
     btn.resize(140, 36)
     btn.show()
     pump(60)
     try:
-        normal = sample_fill(btn)
+        normal_top = sample_fill(btn, 3)
+        normal = sample_fill(btn, 32)
         btn.setDown(True)
         pump(40)
         pressed = sample_fill(btn)
@@ -396,8 +398,9 @@ def theme_measure() -> dict:
         btn.close()
         btn.deleteLater()
         pump(20)
-    return {"normal": normal, "pressed": pressed, "disabled": disabled,
-            "want_normal": theme.PRIMARY_FILL.upper(),
+    return {"normal": normal, "normal_top": normal_top, "pressed": pressed,
+            "disabled": disabled, "want_normal": theme.PRIMARY_FILL.upper(),
+            "want_top": theme.PRIMARY_FILL_HOVER.upper(),
             "want_pressed": theme.PRIMARY_FILL_DOWN.upper(),
             "want_disabled": theme.BG_HOVER.upper()}
 
@@ -405,7 +408,18 @@ def theme_measure() -> dict:
 def judge_theme(d: dict) -> list[str]:
     bad: list[str] = []
     if not _same(d["normal"], d["want_normal"], tol=8):
-        bad.append(f"常态底 {d['normal']} ≠ {d['want_normal']}（玻璃高光渐变）")
+        bad.append(f"常态底 {d['normal']} ≠ {d['want_normal']}（玻璃渐变底端）")
+    if not _same(d["normal_top"], d["want_top"], tol=8):
+        bad.append(f"常态顶 {d['normal_top']} ≠ {d['want_top']}（玻璃渐变受光端）")
+    if _same(d["normal_top"], d["normal"]):
+        bad.append("常态玻璃渐变没有明暗层")
+    if theme.contrast(theme.PRIMARY_INK, d["normal_top"]) < 4.5:
+        bad.append("主按钮白字对渐变受光端不足 4.5:1")
+    for key in ("normal_top", "normal", "pressed"):
+        color = QColor(d[key])
+        delta = abs(color.hue() - QColor(theme.AURORA_ACCENT).hue())
+        if min(delta, 360 - delta) >= 18 or color.saturation() <= 120:
+            bad.append(f"{key} 不是 Aurora 蓝玻璃：{d[key]}")
     if _same(d["want_pressed"], d["want_normal"]):
         bad.append("按下色与常态同值（令牌没派生出来）")
     if not _same(d["pressed"], d["want_pressed"]):
@@ -766,7 +780,7 @@ def main() -> int:
 
     th = theme_measure()
     bad_theme = judge_theme(th)
-    check("主按钮三态：常态象牙、按下更深、禁用退中性底（不再亮成'能点'）",
+    check("主按钮三态：Aurora 玻璃渐变、白字达标、按下更深、禁用退中性底",
           not bad_theme, "；".join(bad_theme[:4]))
 
     st = stats_measure()

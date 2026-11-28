@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
@@ -12,16 +13,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, ROOT)
 
-from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt
-from PyQt5.QtGui import QColor, QMouseEvent
+from PyQt5.QtCore import QEvent, QPoint, QPointF, QSize, Qt
+from PyQt5.QtGui import QColor, QIcon, QImage, QMouseEvent, QPixmap
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QGraphicsDropShadowEffect,
-                             QLabel, QLineEdit, QProgressBar, QPushButton, QSlider, QSpinBox,
-                             QToolButton, QWidget)
+                             QLabel, QLineEdit, QListView, QMenu, QProgressBar, QPushButton,
+                             QSlider, QSpinBox, QListWidgetItem, QTabBar, QToolButton, QWidget)
 
 from app import win32
-from app.ui import material, theme
+from app.ui import icons, material, theme
+from app.ui.library_panel import LibraryPanel
 from app.ui.main_window import _EmptyPage
+from app.ui.playlist_panel import ROLE_CURRENT
 from app.ui.scrubber import Scrubber
 
 
@@ -36,6 +39,7 @@ class VisualHierarchyTests(unittest.TestCase):
         widget.setAttribute(Qt.WA_DontShowOnScreen, True)
         widget.show()
         self.app.processEvents()
+        widget.repaint()
         image = widget.grab().toImage()
         widget.hide()
         return image
@@ -47,8 +51,47 @@ class VisualHierarchyTests(unittest.TestCase):
                             Qt.NoButton, Qt.NoButton, Qt.NoModifier)
         QApplication.sendEvent(widget, event)
 
-    def test_parameter_slider_fill_is_neutral_and_visible(self):
-        self.assertTrue(hasattr(theme, "SLIDER_FILL"), "缺少中性滑轨填充令牌")
+    @staticmethod
+    def _hue_distance(a, b):
+        delta = abs(QColor(a).hue() - QColor(b).hue())
+        return min(delta, 360 - delta)
+
+    @staticmethod
+    def _colors(image):
+        return {image.pixelColor(x, y).name()
+                for y in range(image.height()) for x in range(image.width())}
+
+    def test_primary_and_volume_share_hue_family(self):
+        accent = theme.AURORA_ACCENT
+        for token in ("PRIMARY_FILL", "PRIMARY_FILL_HOVER", "PRIMARY_FILL_DOWN"):
+            color = getattr(theme, token)
+            self.assertLess(self._hue_distance(color, accent), 18, token)
+            self.assertGreater(QColor(color).saturation(), 120, token)
+            self.assertGreaterEqual(theme.contrast(theme.PRIMARY_INK, color), 4.5, token)
+        self.assertLess(self._hue_distance(theme.SLIDER_FILL, accent), 18)
+        self.assertGreaterEqual(theme.contrast(theme.SLIDER_FILL, theme.BORDER), 3.0)
+        self.assertGreaterEqual(abs(QColor(theme.PRIMARY_FILL).lightness()
+                                    - QColor(theme.SLIDER_FILL).lightness()), 12)
+        for token in ("SLIDER_HANDLE_COLOR", "SLIDER_HANDLE_HOVER", "SLIDER_HANDLE_DOWN"):
+            handle = QColor(getattr(theme, token))
+            self.assertLess(self._hue_distance(handle.name(), accent), 18, token)
+            self.assertLessEqual(handle.saturation(), 80, token)
+            self.assertLess(handle.lightness(), 130, token)
+
+    def test_aurora_signal_is_stable_across_user_accents(self):
+        signal = theme.ACCENT_TEXT
+        primary = theme.PRIMARY_FILL
+        self.assertLess(self._hue_distance(signal, theme.AURORA_ACCENT), 18)
+        self.assertGreaterEqual(theme.contrast(signal, theme.BG_ACTIVE), 4.5)
+        for color, label in theme.ACCENTS:
+            with self.subTest(accent=label):
+                self.app.setStyleSheet(theme.set_accent(color))
+                self.assertEqual(theme.ACCENT_TEXT, signal)
+                self.assertEqual(theme.PRIMARY_FILL, primary)
+        self.app.setStyleSheet(theme.set_accent(theme.ACCENT_DEFAULT))
+
+    def test_parameter_slider_fill_is_muted_aurora_and_visible(self):
+        self.assertTrue(hasattr(theme, "SLIDER_FILL"), "缺少滑轨填充令牌")
         slider = QSlider(Qt.Horizontal)
         slider.setRange(0, 100)
         slider.setValue(50)
@@ -57,18 +100,160 @@ class VisualHierarchyTests(unittest.TestCase):
         filled = image.pixelColor(20, 10).name()
         track = image.pixelColor(150, 10).name()
         self.assertEqual(theme.SLIDER_FILL.lower(), filled)
-        self.assertNotEqual(theme.ACCENT.lower(), filled)
+        self.assertLess(self._hue_distance(filled, theme.AURORA_ACCENT), 18)
+        self.assertGreater(QColor(filled).saturation(), QColor(theme.SLIDER_HANDLE_COLOR).saturation())
         self.assertGreaterEqual(theme.contrast(theme.SLIDER_FILL, theme.BORDER), 3.0)
         self.assertEqual(theme.BORDER.lower(), track)
 
-    def test_checked_switch_track_is_neutral(self):
+    def test_checked_switch_track_is_neutral_with_white_knob(self):
         self.assertTrue(hasattr(theme, "SWITCH_FILL"), "缺少中性开关轨道令牌")
         checkbox = QCheckBox("测试")
         checkbox.setChecked(True)
         checkbox.setFixedSize(100, 30)
         image = self._render(checkbox)
-        self.assertEqual(theme.SWITCH_FILL.lower(), image.pixelColor(5, 15).name())
-        self.assertNotEqual(theme.ACCENT_FILL.lower(), image.pixelColor(5, 15).name())
+        track = image.pixelColor(5, 15)
+        knob = image.pixelColor(29, 15)
+        self.assertEqual(theme.SWITCH_FILL.lower(), track.name())
+        self.assertLess(track.saturation(), 35)
+        self.assertNotEqual(theme.ACCENT_FILL.lower(), track.name())
+        self.assertGreaterEqual(min(knob.red(), knob.green(), knob.blue()), 245)
+        self.assertNotEqual(knob, track)
+
+    def test_switch_rim_defines_white_knob_on_both_tracks(self):
+        for checked in (False, True):
+            with self.subTest(checked=checked):
+                checkbox = QCheckBox("开关")
+                checkbox.setChecked(checked)
+                checkbox.setFixedSize(100, 30)
+                image = self._render(checkbox)
+                knob = image.pixelColor(29 if checked else 11, 15)
+                track = image.pixelColor(1, 15)
+                if checked:
+                    self.assertGreaterEqual(theme.contrast(knob.name(), track.name()), 3.0)
+                else:
+                    rim = image.pixelColor(3, 15)
+                    self.assertGreaterEqual(theme.contrast(rim.name(), track.name()), 3.0)
+                checkbox.close()
+
+    def test_focused_checked_switch_keeps_neutral_track_and_white_knob(self):
+        checkbox = QCheckBox("开关")
+        checkbox.setChecked(True)
+        checkbox.setAttribute(Qt.WA_DontShowOnScreen, True)
+        checkbox.setFixedSize(100, 30)
+        checkbox.show()
+        self.app.processEvents()
+        self.app.setActiveWindow(checkbox)
+        checkbox.activateWindow()
+        checkbox.setFocus()
+        self.app.processEvents()
+        self.assertTrue(checkbox.hasFocus())
+        checkbox.repaint()
+        image = checkbox.grab().toImage()
+        track = image.pixelColor(5, 15)
+        knob = image.pixelColor(29, 15)
+        self.assertEqual(track.name(), theme.SWITCH_FILL.lower())
+        self.assertLess(track.saturation(), 35)
+        self.assertGreaterEqual(min(knob.red(), knob.green(), knob.blue()), 245)
+        self.assertGreaterEqual(theme.contrast(knob.name(), track.name()), 3.0)
+        checkbox.close()
+
+    def test_primary_and_big_play_render_aurora_glass(self):
+        for name, size in (("Primary", (140, 36)), ("BigPlay", (48, 48))):
+            with self.subTest(control=name):
+                button = QToolButton() if name == "BigPlay" else QPushButton("播放")
+                button.setObjectName(name)
+                button.setFixedSize(*size)
+                image = self._render(button)
+                top = image.pixelColor(10, 3)
+                bottom = image.pixelColor(10, image.height() - 4)
+                for sample in (top, bottom):
+                    self.assertLess(self._hue_distance(sample.name(), theme.AURORA_ACCENT), 18)
+                    self.assertGreater(sample.saturation(), 120)
+                    self.assertGreaterEqual(theme.contrast(theme.PRIMARY_INK, sample.name()), 4.5)
+                self.assertNotEqual(top, bottom, "主操作应有可辨的玻璃明暗层")
+                button.close()
+
+    def test_menu_selection_is_neutral_and_checked_ink_is_aurora(self):
+        menu = QMenu()
+        action = menu.addAction("使用 Aurora")
+        action.setCheckable(True)
+        action.setChecked(True)
+        menu.setAttribute(Qt.WA_DontShowOnScreen, True)
+        menu.show()
+        self.app.processEvents()
+        try:
+            menu.setActiveAction(action)
+            self.app.processEvents()
+            image = menu.grab().toImage()
+            colors = self._colors(image)
+            self.assertIn(theme.ACCENT_TEXT.lower(), colors)
+            self.assertNotIn(theme.AURORA_ACCENT.lower(), colors)
+        finally:
+            menu.close()
+
+    def test_selected_library_card_and_playlist_row_use_aurora_signal(self):
+        from app.ui.library_panel import _CardDelegate, LibraryModel, ROLE_PROGRESS
+
+        poster = QPixmap(176, 99)
+        poster.fill(QColor("#334455"))
+        model = LibraryModel()
+        model.reset_rows([("影片", "00:10", ("00:10", "00:10"), 0.5, "C:/film.mp4")],
+                         [QIcon(poster)])
+        index = model.index(0, 0)
+        self.assertEqual(index.data(ROLE_PROGRESS), 0.5)
+        grid = QListView()
+        grid.setObjectName("LibraryGrid")
+        grid.setViewMode(QListView.IconMode)
+        grid.setModel(model)
+        grid.setItemDelegate(_CardDelegate(grid))
+        grid.setIconSize(QSize(176, 99))
+        grid.setGridSize(QSize(192, 158))
+        grid.setFixedSize(220, 180)
+        grid.selectionModel().select(index, grid.selectionModel().Select)
+        colors = self._colors(self._render(grid))
+        self.assertIn(theme.ACCENT_TEXT.lower(), colors)
+        grid.close()
+
+        from PyQt5.QtWidgets import QListWidget
+        from app.ui.playlist_panel import _PlaylistDelegate
+
+        rows = QListWidget()
+        rows.setItemDelegate(_PlaylistDelegate(rows))
+        item = QListWidgetItem("正在播放")
+        rows.addItem(item)
+        item.setData(ROLE_CURRENT, True)
+        rows.setFixedSize(240, 38)
+        image = self._render(rows)
+        self.assertIn(theme.ACCENT_TEXT.lower(), self._colors(image))
+        rows.close()
+
+    def test_library_scope_icon_stays_neutral_when_checked(self):
+        button = QToolButton()
+        button.setCheckable(True)
+        owner = SimpleNamespace(btn_scope=button)
+        neutral = icons.icon("history", 16, theme.TEXT_DIM, theme.TEXT)
+        for checked in (False, True, False):
+            button.setChecked(checked)
+            LibraryPanel._paint_scope_icon(owner)
+            self.assertEqual(button.icon().cacheKey(), neutral.cacheKey())
+        button.close()
+
+    def test_scrubber_handle_and_bubble_shadow_fit_light_shell(self):
+        scrub = Scrubber()
+        scrub.setFixedSize(200, 32)
+        scrub.set_state(50, 100)
+        self._idle_hover(scrub, QPoint(150, 16))
+        image = self._render(scrub)
+        colors = self._colors(image)
+        self.assertIn(theme.SLIDER_HANDLE_COLOR.lower(), colors)
+        self.assertIn(theme.GLASS_EDGE.lower(), colors)
+        shadow = image.pixelColor(150, 22)
+        expected = QColor(theme.SHADOW)
+        self.assertGreater(shadow.alpha(), 0, "气泡下方应画出柔和阴影")
+        self.assertLessEqual(max(abs(shadow.red() - expected.red()),
+                                 abs(shadow.green() - expected.green()),
+                                 abs(shadow.blue() - expected.blue())), 4,
+                             "气泡阴影应使用浅色外壳的石墨阴影令牌")
 
     def test_export_progress_uses_neutral_fill(self):
         self.assertTrue(hasattr(theme, "PROGRESS_FILL"), "缺少中性导出进度令牌")
@@ -80,30 +265,51 @@ class VisualHierarchyTests(unittest.TestCase):
         self.assertEqual(theme.PROGRESS_FILL.lower(), image.pixelColor(20, 3).name())
         self.assertNotEqual(theme.ACCENT.lower(), image.pixelColor(20, 3).name())
 
-    def test_focus_states_never_draw_a_ring(self):
+    def test_focus_never_draws_border(self):
         self.assertFalse(hasattr(theme, "FOCUS_RING"), "焦点态不应再有任何环或边框令牌")
         sheet = theme.qss()
         focus_lines = [line for line in sheet.splitlines() if ":focus" in line]
         self.assertTrue(focus_lines)
         for line in focus_lines:
             self.assertNotIn("border", line, line)
-        widgets = [QSlider(Qt.Horizontal), QPushButton("按钮"), QLineEdit(),
-                   QComboBox(), QSpinBox(), QCheckBox("开关")]
+        factories = [lambda: QSlider(Qt.Horizontal), lambda: QPushButton("按钮"),
+                     QLineEdit, QComboBox, QSpinBox, lambda: QCheckBox("开关")]
         try:
-            for color, _label in theme.ACCENTS:
+            for color, label in theme.ACCENTS:
                 self.app.setStyleSheet(theme.set_accent(color))
-                for widget in widgets:
-                    widget.setAttribute(Qt.WA_DontShowOnScreen, True)
-                    widget.setFixedSize(120, 30)
-                    widget.show()
-                    widget.setFocus()
-                    self.app.processEvents()
-                    image = widget.grab().toImage()
-                    colors = {image.pixelColor(x, y).name()
-                              for y in range(image.height()) for x in range(image.width())}
-                    self.assertNotIn(theme.ACCENT.lower(), colors, f"{color} {type(widget).__name__}")
-                    self.assertNotIn("#d9d3c3", colors, f"{color} {type(widget).__name__}")
-                    widget.hide()
+                for factory in factories:
+                    with self.subTest(accent=label, control=factory.__name__):
+                        widget = factory()
+                        widget.setAttribute(Qt.WA_DontShowOnScreen, True)
+                        widget.setFixedSize(120, 30)
+                        if isinstance(widget, QSlider):
+                            widget.setRange(0, 100)
+                            widget.setValue(50)
+                        widget.show()
+                        widget.clearFocus()
+                        self.app.processEvents()
+                        self.assertFalse(widget.hasFocus())
+                        widget.repaint()
+                        before = widget.grab().toImage()
+                        self.app.setActiveWindow(widget)
+                        widget.activateWindow()
+                        widget.setFocus()
+                        self.app.processEvents()
+                        self.assertTrue(widget.hasFocus(), "离屏焦点状态必须真实成立")
+                        widget.repaint()
+                        after = widget.grab().toImage()
+                        for y in range(after.height()):
+                            for x in range(after.width()):
+                                if min(x, y, after.width() - 1 - x, after.height() - 1 - y) < 2:
+                                    old, new = before.pixelColor(x, y), after.pixelColor(x, y)
+                                    self.assertLessEqual(max(abs(old.red() - new.red()),
+                                                             abs(old.green() - new.green()),
+                                                             abs(old.blue() - new.blue())), 2,
+                                                         "焦点不得新增外沿轮廓或边框")
+                        colors = self._colors(after)
+                        self.assertNotIn(theme.ACCENT.lower(), colors)
+                        self.assertNotIn("#d9d3c3", colors)
+                        widget.close()
         finally:
             self.app.setStyleSheet(theme.set_accent(theme.ACCENT_DEFAULT))
 
@@ -122,19 +328,38 @@ class VisualHierarchyTests(unittest.TestCase):
         self.assertGreater(QColor(theme.GLASS_TOP).lightness(), 220)
         self.assertTrue(hasattr(theme, "SHADOW"), "缺少柔和阴影令牌")
 
-    def test_primary_controls_and_volume_handle_are_graphite(self):
+    def test_volume_handle_stays_graphite(self):
         self.assertTrue(hasattr(theme, "SLIDER_HANDLE_COLOR"), "缺少独立滑轨把手令牌")
         self.assertNotEqual(theme.SLIDER_HANDLE_COLOR.lower(), "#ffffff")
-        self.assertLess(QColor(theme.PRIMARY_FILL).lightness(), 110)
         slider = QSlider(Qt.Horizontal)
         slider.setRange(0, 100)
         slider.setValue(0)
         slider.setFixedSize(120, 24)
         image = self._render(slider)
-        colors = {image.pixelColor(x, y).name()
-                  for y in range(image.height()) for x in range(image.width())}
+        colors = self._colors(image)
         self.assertIn(theme.SLIDER_HANDLE_COLOR.lower(), colors)
         self.assertNotIn("#ffffff", colors)
+
+    def test_generated_glyphs_are_dark_graphite(self):
+        for name in ("chevron-down.png", "chevron-up.png", "chevron-right.png", "check.png"):
+            with self.subTest(asset=name):
+                image = QImage(theme._asset(name))
+                self.assertFalse(image.isNull())
+                opaque = [image.pixelColor(x, y) for y in range(image.height())
+                          for x in range(image.width()) if image.pixelColor(x, y).alpha() == 255]
+                self.assertTrue(opaque)
+                self.assertTrue(all(max(c.red(), c.green(), c.blue()) <= 96 for c in opaque))
+                self.assertTrue(all(c.saturation() <= 90 for c in opaque))
+
+    def test_tabs_remain_neutral(self):
+        tabs = QTabBar()
+        tabs.addTab("播放")
+        tabs.addTab("媒体库")
+        tabs.setCurrentIndex(0)
+        tabs.setFixedSize(240, 34)
+        colors = self._colors(self._render(tabs))
+        self.assertNotIn(theme.ACCENT_TEXT.lower(), colors)
+        tabs.close()
 
     def test_welcome_card_has_a_soft_shadow(self):
         page = _EmptyPage()

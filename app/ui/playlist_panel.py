@@ -457,7 +457,7 @@ class PlaylistPanel(QWidget):
             item.setData(Qt.UserRole, path)
             cur = bool(it.get("playing") or it.get("current"))
             item.setData(ROLE_CURRENT, cur)
-            # 当前条目用象牙白正文，品牌绿只保留左侧细条和播放指示。
+            # 当前条目保持石墨正文，Aurora 只保留左侧细条和播放指示。
             item.setForeground(QColor(theme.TEXT))
             if cur:
                 item.setFont(_bold(item.font()))

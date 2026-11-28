@@ -214,7 +214,7 @@ class Scrubber(QWidget):
                         p.drawLine(int(cx), int(r.top() - 4), int(cx), int(r.bottom() + 4))
 
             # 手柄：静止时收起来，悬停或拖动才出现（成熟播放器的做法）。
-            # 外层一圈淡主色是"光晕"，不是描边——让 12px 的圆在 3px 轨道上有个落点。
+            # 外层一圈淡 Aurora 是"光晕"，不是描边；内芯保持低对比石墨，避免和时间轴抢亮度。
             if self._dragging or self._hover_x is not None:
                 d = 14.0 if self._dragging else 11.0
                 glow = QColor(theme.ACCENT_TEXT)
@@ -222,8 +222,8 @@ class Scrubber(QWidget):
                 p.setPen(Qt.NoPen)
                 p.setBrush(glow)
                 p.drawEllipse(QRectF(hx - d / 2 - 3, r.center().y() - d / 2 - 3, d + 6, d + 6))
-                p.setBrush(QColor(theme.PRIMARY_FILL))
-                p.setPen(QPen(QColor(theme.BORDER_SOFT), 2.0))
+                p.setBrush(QColor(theme.SLIDER_HANDLE_COLOR))
+                p.setPen(QPen(QColor(theme.GLASS_EDGE), 1.5))
                 p.drawEllipse(QRectF(hx - d / 2, r.center().y() - d / 2, d, d))
 
         # 悬停时间气泡
@@ -284,10 +284,12 @@ class Scrubber(QWidget):
         path = QPainterPath()
         path.addRoundedRect(box, 7, 7)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(0, 0, 0, 90))
-        p.drawRoundedRect(box.translated(0, 1.5), 7, 7)
+        shadow = QColor(theme.SHADOW)
+        shadow.setAlpha(theme.SHADOW_ALPHA + 24)
+        p.setBrush(shadow)
+        p.drawRoundedRect(box.translated(0, 2.0), 7, 7)
         p.setBrush(QColor(theme.BG_RAISE))
-        p.setPen(QPen(QColor(theme.BORDER), 1.0))
+        p.setPen(QPen(QColor(theme.BORDER_SOFT), 1.0))
         p.drawPath(path)
         p.setPen(QColor(theme.TEXT))
         p.drawText(box, Qt.AlignCenter, text)
