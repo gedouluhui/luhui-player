@@ -12,7 +12,8 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, ROOT)
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QApplication, QCheckBox, QProgressBar, QSlider
+from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QLineEdit,
+                             QProgressBar, QPushButton, QSlider, QSpinBox)
 
 from app.ui import theme
 
@@ -64,8 +65,24 @@ class VisualHierarchyTests(unittest.TestCase):
         self.assertEqual(theme.PROGRESS_FILL.lower(), image.pixelColor(20, 3).name())
         self.assertNotEqual(theme.ACCENT.lower(), image.pixelColor(20, 3).name())
 
-    def test_focus_and_primary_timeline_keep_accent(self):
-        self.assertIn("QSlider:focus::handle:horizontal", theme.qss())
+    def test_focus_rings_are_neutral_for_parameter_controls(self):
+        self.assertTrue(hasattr(theme, "FOCUS_RING"), "缺少中性焦点环令牌")
+        widgets = [QSlider(Qt.Horizontal), QPushButton("按钮"), QLineEdit(),
+                   QComboBox(), QSpinBox(), QCheckBox("开关")]
+        for widget in widgets:
+            widget.setFixedSize(120, 30)
+            widget.show()
+            widget.setFocus()
+            self.app.processEvents()
+            image = widget.grab().toImage()
+            colors = {image.pixelColor(x, y).name()
+                      for y in range(image.height()) for x in range(image.width())}
+            self.assertNotIn(theme.ACCENT.lower(), colors, type(widget).__name__)
+            if isinstance(widget, QSlider):
+                self.assertIn(theme.FOCUS_RING.lower(), colors, type(widget).__name__)
+            widget.hide()
+
+    def test_primary_tab_keeps_accent(self):
         self.assertIn("#TabBtn:checked", theme.qss())
 
 

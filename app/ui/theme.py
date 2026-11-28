@@ -5,9 +5,9 @@
 
   · 表面层（BG / BG_RAISE / BG_HOVER / BG_ACTIVE）——近黑、带一点绿灰，靠明度分层；
   · 文字层（TEXT / TEXT_DIM / TEXT_FAINT）——暖象牙白，不是纯白，长时间看不刺眼；
-  · 信号层（ACCENT / PRIMARY_FILL）——主色只做小面积状态（主时间轴、当前页签、焦点环、
-    小指示点），主操作（打开、确认）用象牙色实心块压深墨字。参数滑轨、开关和导出进度
-    使用中性层，避免整窗铺满彩色。
+  · 信号层（ACCENT / PRIMARY_FILL）——主色只做小面积状态（主时间轴、当前页签、小指示点），
+    主操作（打开、确认）用象牙色实心块压深墨字。参数滑轨、开关和导出进度使用中性层，
+    键盘焦点使用中性象牙环，避免整窗铺满彩色。
 
 三条容易踩的规矩，都在这文件里踩过：
   1. QSS 的注释只认 /* */，写 # 会被当成一个 ID 选择器，解析器从那一行起放弃整张表
@@ -93,7 +93,7 @@ def is_accent(color: str) -> bool:
     return any(str(c).upper() == v.upper() for v, _ in ACCENTS) and QColor(c).isValid()
 
 # 这几份是运行时可变的"同一个主色的三种用途"（set_accent 一次算全），其余令牌是常量
-ACCENT = ACCENT_DEFAULT          # 原色：主时间轴、当前页签、焦点环与小状态点
+ACCENT = ACCENT_DEFAULT          # 原色：主时间轴、当前页签与小状态点
 ACCENT_FILL = "#4E705B"          # 当**底色**铺白字用（开关"开"那一档；对比度闸门压深的绿）
 ACCENT_FILL_HOVER = "#567B64"    # 上面那个的悬停档，仍保证白字达标
 ACCENT_FILL_DOWN = "#48694F"     # 按下档：必须比静态档更深，"按下去了"不能靠猜
@@ -104,6 +104,7 @@ ACCENT_TEXT = "#8BC9A3"          # 当**文字/细线**用在深色板上（选�
 SLIDER_FILL = "#737B71"          # 对轨道 3.01:1，可见但安静
 SWITCH_FILL = "#2A302B"          # 开启轨道仍属表面层，不铺绿色
 PROGRESS_FILL = TEXT_DIM          # 导出进度用暖灰，不冒充品牌状态
+FOCUS_RING = "#D9D3C3"           # 中性象牙焦点环：清晰但不铺品牌绿
 
 RADIUS = {"window": 14, "panel": 14, "card": 10, "chip": 8, "pill": 999}
 
@@ -498,7 +499,7 @@ QListWidget, QListView {{ background: transparent; border: none; color: {TEXT}; 
 #ToolBtn:hover {{ background: {BG_HOVER}; color: {TEXT}; }}
 #ToolBtn:pressed {{ background: {BG_ACTIVE}; }}
 #ToolBtn:checked {{ background: {BG_ACTIVE}; color: {TEXT}; }}
-#ToolBtn:focus {{ border: 1px solid {ACCENT}; }}
+#ToolBtn:focus {{ border: 1px solid {FOCUS_RING}; }}
 #ToolBtn:disabled {{ color: {TEXT_FAINT}; }}
 /* 主播放键：整条控制条唯一一块象牙色实心。它不是"更大的图标按钮"，是这一行的锚。 */
 #BigPlay {{ background: {PRIMARY_FILL}; border: none; border-radius: {M.big_play // 2}px;
@@ -527,7 +528,7 @@ QLineEdit {{
     selection-color: {WHITE};
 }}
 QLineEdit:hover {{ border-color: {BORDER}; }}
-QLineEdit:focus {{ border-color: {ACCENT}; background: {BG_ACTIVE}; }}
+QLineEdit:focus {{ border-color: {FOCUS_RING}; background: {BG_ACTIVE}; }}
 /* 媒体库/播放列表的搜索框是**胶囊**：它不是"填一个值"，是"在筛这一页"。 */
 #SearchField {{ border-radius: {RADIUS['pill']}px; padding: 7px 14px; }}
 /* 下拉：值本身是正文（TEXT），不是灰提示；右侧留出 26px 给那枚矢量小箭头。
@@ -537,7 +538,7 @@ QComboBox {{
     padding: 6px 26px 6px 10px; color: {TEXT}; font-size: 12px; min-height: 20px;
 }}
 QComboBox:hover {{ border-color: rgba(242, 239, 230, 40); background: {BG_ACTIVE}; }}
-QComboBox:focus {{ border-color: {ACCENT}; background: {BG_ACTIVE}; }}
+QComboBox:focus {{ border-color: {FOCUS_RING}; background: {BG_ACTIVE}; }}
 /* 媒体库「最近播放」档会把排序锁上：它是过滤而不是排序，留着能点等于撒谎。
    颜色必须点名，否则 QSS 里那条 `color: TEXT` 会盖过 QPalette 的禁用色。 */
 QComboBox:disabled {{ color: {TEXT_FAINT}; background: transparent;
@@ -557,7 +558,7 @@ QPushButton {{
     padding: 8px 20px; color: {TEXT}; font-weight: 500;
 }}
 QPushButton:hover {{ background: {BG_HOVER}; border-color: {BORDER}; }}
-QPushButton:focus {{ border-color: {ACCENT}; }}
+QPushButton:focus {{ border-color: {FOCUS_RING}; }}
 QPushButton:pressed {{ background: {BG_ACTIVE}; }}
 QPushButton#Ghost {{ background: transparent; border: 1px solid {BORDER}; color: {TEXT_DIM}; }}
 QPushButton#Ghost:hover {{ background: {BG_HOVER}; color: {TEXT}; }}
@@ -584,8 +585,8 @@ QCheckBox::indicator {{ width: {SWITCH_W}px; height: {SWITCH_H}px;
 QCheckBox::indicator:checked {{ background: {SWITCH_FILL}; border: {SWITCH_BORDER}px solid {ACCENT_TEXT};
                                {sw_on} }}
 QCheckBox::indicator:hover {{ border-color: {TEXT_FAINT}; }}
-QCheckBox:focus::indicator {{ border-color: {ACCENT}; }}
-QCheckBox::indicator:checked:hover {{ border-color: {ACCENT}; }}
+QCheckBox:focus::indicator {{ border-color: {FOCUS_RING}; }}
+QCheckBox::indicator:checked:hover {{ border-color: {FOCUS_RING}; }}
 QPushButton:disabled, QCheckBox:disabled, QRadioButton:disabled {{ color: {TEXT_FAINT}; }}
 /* 禁用态不该是一块更亮的实心片：那会让「改键」「取消」这些不能点的按钮
    比能点的描边按钮更抢眼。留一道极淡的边、底色全透，退到背景里。 */
@@ -597,7 +598,7 @@ QSpinBox, QDoubleSpinBox {{
     selection-background-color: {ACCENT_FILL};
 }}
 QSpinBox:hover, QDoubleSpinBox:hover {{ border-color: rgba(242, 239, 230, 40); }}
-QSpinBox:focus, QDoubleSpinBox:focus {{ border-color: {ACCENT}; }}
+QSpinBox:focus, QDoubleSpinBox:focus {{ border-color: {FOCUS_RING}; }}
 QSpinBox::up-button, QSpinBox::down-button,
 QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{
     subcontrol-origin: border; width: 20px; background: transparent; border: none;
@@ -620,7 +621,7 @@ QSlider::handle:horizontal {{
 }}
 QSlider::handle:horizontal:hover {{ background: {PRIMARY_FILL_HOVER}; }}
 QSlider::handle:horizontal:pressed {{ background: {PRIMARY_FILL_DOWN}; }}
-QSlider:focus::handle:horizontal {{ border: 2px solid {ACCENT}; }}
+QSlider:focus::handle:horizontal {{ border: 2px solid {FOCUS_RING}; }}
 /* 双极滑轨：零点在中间，两侧不铺主色——值为 0 时半根彩色轨道会被读成"已经加了一半"。 */
 QSlider#BipSlider::sub-page:horizontal, QSlider#BipSlider::add-page:horizontal {{ background: transparent; }}
 QSlider#BipSlider::groove:horizontal {{ height: {GROOVE_H}px; background: {BORDER}; border-radius: {GROOVE_H // 2}px; }}
