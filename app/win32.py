@@ -90,9 +90,8 @@ DWMWCP_ROUND = 2
 DWMWCP_ROUNDSMALL = 3
 DWMSBT_NONE = 1
 DWMSBT_AUTO = 2
-DWMSBT_MAINWINDOW = 3  # Mica；新版 SDK 将同一枚举值命名为 DWMSBT_ACRYLIC
-DWMSBT_ACRYLIC = 3
-DWMSBT_TRANSIENTWINDOW = 4  # Transient
+DWMSBT_MAINWINDOW = 3  # Mica
+DWMSBT_TRANSIENTWINDOW = 4  # Desktop Acrylic（官方 SDK 枚举名）
 DWMSBT_TABBEDWINDOW = 5  # Tabbed
 
 
@@ -226,7 +225,7 @@ def set_system_backdrop(hwnd: int, enabled: bool = True) -> bool:
     """
     if not hwnd or not system_backdrop_supported():
         return False
-    kind = wt.DWORD(DWMSBT_ACRYLIC if enabled else DWMSBT_NONE)
+    kind = wt.DWORD(DWMSBT_TRANSIENTWINDOW if enabled else DWMSBT_NONE)
     try:
         hr = dwmapi.DwmSetWindowAttribute(wt.HWND(int(hwnd)), DWMWA_SYSTEMBACKDROP_TYPE,
                                           ctypes.byref(kind), ctypes.sizeof(kind))
