@@ -135,6 +135,7 @@ class _PointerTracker(QObject):
             child = event.child()
             if isinstance(child, QWidget):
                 for widget in [child, *child.findChildren(QWidget)]:
+                    widget.setMouseTracking(True)
                     widget.installEventFilter(self)
         elif (event.type() == QEvent.MouseMove
               and watched is not self._owner and isinstance(watched, QWidget)):

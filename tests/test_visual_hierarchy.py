@@ -12,27 +12,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, ROOT)
 
-from PyQt5.QtCore import QEvent, QPointF, QRect, Qt
+from PyQt5.QtCore import QEvent, QPoint, QPointF, Qt
 from PyQt5.QtGui import QColor, QMouseEvent
-from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QLabel, QLineEdit,
-                             QProgressBar, QPushButton, QSlider, QSpinBox, QToolButton, QWidget)
+from PyQt5.QtTest import QTest
+from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QGraphicsDropShadowEffect,
+                             QLabel, QLineEdit, QProgressBar, QPushButton, QSlider, QSpinBox,
+                             QToolButton, QWidget)
 
 from app import win32
 from app.ui import material, theme
 from app.ui.main_window import _EmptyPage
 from app.ui.scrubber import Scrubber
-
-
-class RecordingButton(QPushButton):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setAttribute(Qt.WA_DontShowOnScreen, True)
-        self.setMouseTracking(True)
-        self.move_count = 0
-
-    def mouseMoveEvent(self, event):
-        self.move_count += 1
-        super().mouseMoveEvent(event)
 
 
 class VisualHierarchyTests(unittest.TestCase):
@@ -49,6 +39,13 @@ class VisualHierarchyTests(unittest.TestCase):
         image = widget.grab().toImage()
         widget.hide()
         return image
+
+    @staticmethod
+    def _idle_hover(widget, pos):
+        local = QPointF(pos)
+        event = QMouseEvent(QEvent.MouseMove, local, local, local,
+                            Qt.NoButton, Qt.NoButton, Qt.NoModifier)
+        QApplication.sendEvent(widget, event)
 
     def test_parameter_slider_fill_is_neutral_and_visible(self):
         self.assertTrue(hasattr(theme, "SLIDER_FILL"), "缺少中性滑轨填充令牌")
@@ -147,7 +144,40 @@ class VisualHierarchyTests(unittest.TestCase):
         self.app.processEvents()
         card = page.findChild(QWidget, "WelcomeCard")
         self.assertIsNotNone(card)
-        self.assertIsNotNone(card.graphicsEffect(), "玻璃卡片缺少柔和阴影")
+        effect = card.graphicsEffect()
+        self.assertIsInstance(effect, QGraphicsDropShadowEffect, "玻璃卡片缺少柔和阴影")
+        self.assertEqual(effect.blurRadius(), 42)
+        self.assertEqual(effect.offset(), QPointF(0, 12))
+        expected = QColor(theme.SHADOW)
+        expected.setAlpha(theme.SHADOW_ALPHA)
+        self.assertEqual(effect.color(), expected)
+
+        # 用隐藏卡片的同一页作底图，检查实际合成而非 QWidget.grab() 的白色后备缓冲。
+        card.hide()
+        self.app.processEvents()
+        background = page.grab().toImage()
+        card.show()
+        effect.setEnabled(False)
+        self.app.processEvents()
+        plain = page.grab().toImage()
+        corner = card.pos() + QPoint(2, 2)
+        self.assertEqual(plain.pixelColor(corner), background.pixelColor(corner),
+                         "圆角外应透出页面底色")
+        center = card.pos() + QPoint(card.width() // 2, card.height() // 2)
+        self.assertEqual(plain.pixelColor(center).alpha(), 255)
+        self.assertNotEqual(plain.pixelColor(center), background.pixelColor(center),
+                            "卡片中心必须保留不透明材质")
+
+        effect.setEnabled(True)
+        self.app.processEvents()
+        shadowed = page.grab().toImage()
+        # 在卡片左边界外采样；同一页关闭/开启 effect 的差异只能来自柔影。
+        sample = QPoint(card.x() - 8, card.y() + card.height() // 2 + 12)
+        plain_color = plain.pixelColor(sample)
+        shadow_color = shadowed.pixelColor(sample)
+        self.assertLess(shadow_color.red() + shadow_color.green() + shadow_color.blue(),
+                        plain_color.red() + plain_color.green() + plain_color.blue(),
+                        "圆角外应出现向外延伸的阴影像素")
         page.close()
 
     def test_welcome_card_tracks_page_pointer_and_uses_glass_material(self):
@@ -175,25 +205,58 @@ class VisualHierarchyTests(unittest.TestCase):
         self.assertIsNone(card._pointer)
         page.close()
 
-    def test_welcome_card_tracks_child_button_without_consuming_move(self):
+    def test_welcome_card_tracks_unmodified_buttons_during_idle_hover(self):
         page = _EmptyPage()
         page.setAttribute(Qt.WA_DontShowOnScreen, True)
         page.resize(900, 650)
         page.show()
         self.app.processEvents()
         card = page.findChild(QWidget, "WelcomeCard")
-        button = RecordingButton(card)
-        button.setGeometry(QRect(160, 220, 120, 42))
-        button.show()
+        for name in ("Primary", "Ghost"):
+            with self.subTest(button=name):
+                button = card.findChild(QPushButton, name)
+                self.assertIsNotNone(button)
+                self.assertTrue(button.testAttribute(Qt.WA_MouseTracking),
+                                "真实欢迎卡按钮必须启用无按键移动追踪")
+                first, second = QPoint(12, 12), QPoint(button.width() - 12, button.height() - 12)
+                self._idle_hover(button, first)
+                card_expected = ((button.x() + first.x()) / card.width(),
+                                 (button.y() + first.y()) / card.height())
+                page_expected = ((card.x() + button.x() + first.x()) / page.width(),
+                                 (card.y() + button.y() + first.y()) / page.height())
+                self.assertEqual(card._pointer, card_expected)
+                self.assertEqual(page._pointer, page_expected)
+                self._idle_hover(button, second)
+                self.assertEqual(card._pointer,
+                                 ((button.x() + second.x()) / card.width(),
+                                  (button.y() + second.y()) / card.height()))
+                self.assertEqual(page._pointer,
+                                 ((card.x() + button.x() + second.x()) / page.width(),
+                                  (card.y() + button.y() + second.y()) / page.height()))
+        page.close()
+
+    def test_welcome_card_buttons_keep_press_release_click_chain(self):
+        page = _EmptyPage()
+        page.setAttribute(Qt.WA_DontShowOnScreen, True)
+        page.resize(900, 650)
+        page.show()
         self.app.processEvents()
-        local = QPointF(button.width() / 2, button.height() / 2)
-        event = QMouseEvent(QEvent.MouseMove, local, local, local,
-                            Qt.NoButton, Qt.NoButton, Qt.NoModifier)
-        QApplication.sendEvent(button, event)
-        self.assertEqual(button.move_count, 1, "首屏追踪不得吞掉按钮事件")
-        self.assertEqual(card._pointer,
-                         ((button.x() + local.x()) / card.width(),
-                          (button.y() + local.y()) / card.height()))
+        card = page.findChild(QWidget, "WelcomeCard")
+        actions = []
+        page.sig_open_files.connect(lambda: actions.append("files"))
+        page.sig_open_dir.connect(lambda: actions.append("dir"))
+        for name, action in (("Primary", "files"), ("Ghost", "dir")):
+            with self.subTest(button=name):
+                button = card.findChild(QPushButton, name)
+                self.assertIsNotNone(button)
+                events = []
+                button.pressed.connect(lambda: events.append("pressed"))
+                button.released.connect(lambda: events.append("released"))
+                button.clicked.connect(lambda _checked: events.append("clicked"))
+                QTest.mouseClick(button, Qt.LeftButton, pos=button.rect().center())
+                self.assertEqual(events, ["pressed", "released", "clicked"])
+                self.assertEqual(actions, [action])
+                actions.clear()
         page.close()
 
     def test_native_caption_follows_light_shell(self):

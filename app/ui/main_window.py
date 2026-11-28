@@ -2522,6 +2522,7 @@ class _EmptyPage(QWidget):
         # 按钮会消费自己的移动事件；额外观察卡片后代，把指针换算到卡片坐标。
         # 两个观察器都返回 False，不改变按钮/链接原有的鼠标行为。
         for widget in [card, *card.findChildren(QWidget)]:
+            widget.setMouseTracking(True)
             widget.installEventFilter(self)
 
     def _track_pointer(self, pos) -> None:
@@ -2553,6 +2554,7 @@ class _EmptyPage(QWidget):
             child = event.child()
             if isinstance(child, QWidget):
                 for widget in [child, *child.findChildren(QWidget)]:
+                    widget.setMouseTracking(True)
                     widget.installEventFilter(self)
         elif (event.type() == QEvent.MouseMove and watched is not self
                 and isinstance(watched, QWidget)):

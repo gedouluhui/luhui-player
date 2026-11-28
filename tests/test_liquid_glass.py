@@ -13,9 +13,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, ROOT)
 
-from PyQt5.QtCore import QEvent, QObject, QPointF, QRect, Qt, pyqtSignal  # noqa: E402
+from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRect, Qt, pyqtSignal  # noqa: E402
 from PyQt5.QtGui import QColor, QMouseEvent  # noqa: E402
-from PyQt5.QtWidgets import QApplication, QToolButton, QWidget  # noqa: E402
+from PyQt5.QtTest import QTest  # noqa: E402
+from PyQt5.QtWidgets import (QApplication, QPushButton, QSlider, QToolButton,
+                             QWidget)  # noqa: E402
 
 from app.ui import material, theme  # noqa: E402
 from app.ui.controls_bar import ControlsBar  # noqa: E402
@@ -57,20 +59,6 @@ class RecordingSurface(material.Surface):
         return super().update(*args)
 
 
-class RecordingButton(QToolButton):
-    """子按钮自己必须仍收到移动事件，证明父级追踪不吞事件。"""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setAttribute(Qt.WA_DontShowOnScreen, True)
-        self.setMouseTracking(True)
-        self.move_count = 0
-
-    def mouseMoveEvent(self, event):
-        self.move_count += 1
-        super().mouseMoveEvent(event)
-
-
 class DummyPlayer(QObject):
     sig_time = pyqtSignal(float)
     sig_duration = pyqtSignal(float)
@@ -104,6 +92,13 @@ class LiquidGlassTests(unittest.TestCase):
     def move_pointer(widget: QWidget, x: float, y: float) -> None:
         event = QMouseEvent(QEvent.MouseMove, QPointF(x, y), QPointF(x, y),
                             QPointF(x, y), Qt.NoButton, Qt.NoButton, Qt.NoModifier)
+        QApplication.sendEvent(widget, event)
+
+    @staticmethod
+    def drag_pointer(widget: QWidget, pos: QPoint) -> None:
+        global_pos = widget.mapToGlobal(pos)
+        event = QMouseEvent(QEvent.MouseMove, QPointF(pos), QPointF(global_pos),
+                            QPointF(global_pos), Qt.NoButton, Qt.LeftButton, Qt.NoModifier)
         QApplication.sendEvent(widget, event)
 
     def render(self, widget: GlassWidget, role: str,
@@ -227,19 +222,67 @@ class LiquidGlassTests(unittest.TestCase):
         self.assertTrue(bar.testAttribute(Qt.WA_MouseTracking))
         paint.assert_any_call(bar, "controls", (0.5, 0.5))
 
-    def test_shell_tracks_child_button_without_consuming_move(self):
+    def test_shell_tracks_unmodified_child_controls_during_idle_hover(self):
         cfg = {"volume_max": 100, "keymap": {}, "screenshot_include_sub": False}
         for shell in (self.prepare_widget(TitleBar(), 400, 60),
                       self.prepare_widget(ControlsBar(DummyPlayer(), cfg), 1200, 100)):
-            with self.subTest(shell=type(shell).__name__):
-                button = RecordingButton(shell)
-                button.setGeometry(QRect(120, 8, 40, 32))
-                button.show()
-                self.app.processEvents()
-                self.move_pointer(button, 10, 10)
-                self.assertEqual(button.move_count, 1, "父级不得吞掉按钮的移动事件")
-                self.assertEqual(shell._pointer,
-                                 ((120 + 10) / shell.width(), (8 + 10) / shell.height()))
+            for control_type in (QToolButton, QPushButton, QSlider):
+                with self.subTest(shell=type(shell).__name__, control=control_type.__name__):
+                    control = control_type()
+                    self.assertFalse(control.testAttribute(Qt.WA_MouseTracking),
+                                     "测试必须从 Qt 默认未追踪状态开始")
+                    control.setParent(shell)
+                    control.setGeometry(QRect(120, 8, 48, 32))
+                    control.show()
+                    self.app.processEvents()
+                    self.assertTrue(control.testAttribute(Qt.WA_MouseTracking),
+                                    "后代必须启用无按键移动追踪")
+
+                    first, second = QPoint(10, 10), QPoint(34, 22)
+                    self.move_pointer(control, first.x(), first.y())
+                    self.assertEqual(shell._pointer,
+                                     ((120 + first.x()) / shell.width(),
+                                      (8 + first.y()) / shell.height()))
+                    self.move_pointer(control, second.x(), second.y())
+                    self.assertEqual(shell._pointer,
+                                     ((120 + second.x()) / shell.width(),
+                                      (8 + second.y()) / shell.height()))
+
+    def test_title_bar_drag_threshold_starts_one_system_move(self):
+        bar = self.prepare_widget(TitleBar(), 400, 60)
+        drag = bar.drag_region()
+        start = QPoint(20, drag.height() // 2)
+        below = start + QPoint(QApplication.startDragDistance() - 1, 0)
+        beyond = start + QPoint(QApplication.startDragDistance() + 20, 0)
+        with patch("app.ui.title_bar.win32.begin_system_move", return_value=True) as move:
+            QTest.mousePress(drag, Qt.LeftButton, pos=start)
+            self.drag_pointer(drag, below)
+            move.assert_not_called()
+            self.drag_pointer(drag, beyond)
+            move.assert_called_once_with(int(bar.window().winId()))
+            self.drag_pointer(drag, beyond + QPoint(20, 0))
+            move.assert_called_once_with(int(bar.window().winId()))
+            QTest.mouseRelease(drag, Qt.LeftButton, pos=beyond)
+
+    def test_title_bar_double_click_calls_maximize_once(self):
+        maximized = []
+        bar = self.prepare_widget(TitleBar(on_max=lambda: maximized.append(True)), 400, 60)
+        drag = bar.drag_region()
+        QTest.mouseDClick(drag, Qt.LeftButton, pos=drag.rect().center())
+        self.assertEqual(maximized, [True])
+
+    def test_caption_button_press_release_click_does_not_drag(self):
+        maximized = []
+        bar = self.prepare_widget(TitleBar(on_max=lambda: maximized.append(True)), 400, 60)
+        events = []
+        bar.btn_max.pressed.connect(lambda: events.append("pressed"))
+        bar.btn_max.released.connect(lambda: events.append("released"))
+        bar.btn_max.clicked.connect(lambda _checked: events.append("clicked"))
+        with patch("app.ui.title_bar.win32.begin_system_move") as move:
+            QTest.mouseClick(bar.btn_max, Qt.LeftButton, pos=bar.btn_max.rect().center())
+        self.assertEqual(events, ["pressed", "released", "clicked"])
+        self.assertEqual(maximized, [True])
+        move.assert_not_called()
 
     def test_paint_card_accepts_optional_pointer_and_layers_light(self):
         pointer = inspect.signature(material.paint_card).parameters.get("pointer")
