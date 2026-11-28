@@ -151,11 +151,11 @@ def crop_window(image, child_rect: tuple[int, int, int, int],
     left, top, right, bottom = child_rect
     pl, pt, pr, pb = parent_rect
     # Native child geometry can extend slightly beyond the Qt frame. Crop the real
-    # intersection, but reject empty/out-of-image regions instead of clamping to zero.
+    # intersection, but reject empty/out-of-image or statistically unmeasurable regions.
     left, top = max(left, pl), max(top, pt)
     right, bottom = min(right, pr, pl + image.width()), min(bottom, pb, pt + image.height())
     x, y, w, h = left - pl, top - pt, right - left, bottom - top
-    if w <= 0 or h <= 0:
+    if w < 4 or h < 4:
         return None
     return image.copy(x, y, w, h)
 
@@ -232,6 +232,7 @@ class Observation:
     native_alive: bool = False
     foreground_unchanged: bool = True
     after_capture_ok: bool = True
+    after_n: int = 0
     after_std: float = 0.0
     mpv_exited: bool = False
 
@@ -255,8 +256,8 @@ def classify(observation: Observation) -> tuple[str, str]:
         return "ENV", (f"DWM readback does not prove Desktop Acrylic: "
                        f"type={o.readback_type} HRESULT={o.readback_hr} "
                        f"expected={DWMSBT_TRANSIENTWINDOW}")
-    if not o.after_capture_ok:
-        return "ENV", "post-Acrylic capture or video-region crop is unmeasurable"
+    if not o.after_capture_ok or o.after_n <= 0:
+        return "ENV", "post-Acrylic capture, video-region crop or pixel statistics are unmeasurable"
     if o.mpv_exited:
         return "FAIL", "real mpv exited during the probe"
     drop = (o.before_std - o.after_std) / o.before_std
@@ -295,27 +296,29 @@ def self_check(win32_module) -> None:
 
     cases = [
         (Observation(baseline_problem="black baseline", applied=True, readback_type=4,
-                     readback_hr=0, native_alive=True, before_std=10, after_std=10), "ENV"),
+                     readback_hr=0, native_alive=True, before_std=10, after_n=16, after_std=10), "ENV"),
         (Observation(baseline_capture_ok=False, applied=True, readback_type=4,
-                     readback_hr=0, native_alive=True, before_std=10, after_std=10), "ENV"),
+                     readback_hr=0, native_alive=True, before_std=10, after_n=16, after_std=10), "ENV"),
         (Observation(applied=True, readback_type=4, readback_hr=0, native_alive=True,
-                     before_std=10, after_std=10, after_capture_ok=False), "ENV"),
+                     before_std=10, after_n=16, after_std=10, after_capture_ok=False), "ENV"),
+        (Observation(applied=True, readback_type=4, readback_hr=0, native_alive=True,
+                     before_std=10, after_n=0, after_std=0), "ENV"),
         (Observation(applied=True, readback_type=3, readback_hr=0, native_alive=True,
-                     before_std=10, after_std=10), "ENV"),
+                     before_std=10, after_n=16, after_std=10), "ENV"),
         (Observation(applied=True, readback_type=4, readback_hr=1, native_alive=True,
-                     before_std=10, after_std=10), "ENV"),
+                     before_std=10, after_n=16, after_std=10), "ENV"),
         (Observation(applied=True, readback_type=4, readback_hr=0, native_alive=True,
-                     before_std=10, after_std=10, foreground_unchanged=False), "ENV"),
+                     before_std=10, after_n=16, after_std=10, foreground_unchanged=False), "ENV"),
         (Observation(applied=True, readback_type=4, readback_hr=0, native_alive=False,
-                     before_std=10, after_std=10), "ENV"),
+                     before_std=10, after_n=16, after_std=10), "ENV"),
         (Observation(applied=True, readback_type=4, readback_hr=0, native_alive=True,
-                     before_std=10, after_std=10, after_capture_ok=False, mpv_exited=True), "ENV"),
+                     before_std=10, after_n=16, after_std=10, after_capture_ok=False, mpv_exited=True), "ENV"),
         (Observation(applied=True, readback_type=4, readback_hr=0, native_alive=False,
-                     before_std=10, after_std=10, mpv_exited=True), "FAIL"),
+                     before_std=10, after_n=16, after_std=10, mpv_exited=True), "FAIL"),
         (Observation(applied=True, readback_type=4, readback_hr=0, native_alive=True,
-                     before_std=10, after_std=6), "FAIL"),
+                     before_std=10, after_n=16, after_std=6), "FAIL"),
         (Observation(applied=True, readback_type=4, readback_hr=0, native_alive=True,
-                     before_std=10, after_std=7), "PASS"),
+                     before_std=10, after_n=16, after_std=7), "PASS"),
     ]
     for observation, expected in cases:
         actual, detail = classify(observation)
@@ -329,6 +332,12 @@ def self_check(win32_module) -> None:
         raise AssertionError("crop self-check did not crop the real parent/child intersection")
     if crop_window(image, (30, 30, 40, 40), (0, 0, 20, 20)) is not None:
         raise AssertionError("crop self-check accepted an empty/out-of-image region")
+    for width, height in ((3, 3), (4, 3), (3, 4)):
+        if crop_window(image, (0, 0, width, height), (0, 0, 20, 20)) is not None:
+            raise AssertionError(f"crop self-check accepted unmeasurable {width}x{height} region")
+    minimum = crop_window(image, (0, 0, 4, 4), (0, 0, 20, 20))
+    if minimum is None or (minimum.width(), minimum.height()) != (4, 4):
+        raise AssertionError("crop self-check rejected the minimum measurable 4x4 region")
 
     # Fail each acquisition in turn. Every resource acquired before the failure must be released.
     global user32, gdi32
@@ -400,7 +409,7 @@ def self_check(win32_module) -> None:
                 raise AssertionError(f"GDI {failure} failure was not reported")
     finally:
         user32, gdi32 = real_user32, real_gdi32
-    say("[PASS] probe self-check: 11 verdict boundaries, 2 DWM calls, 2 crop boundaries, "
+    say("[PASS] probe self-check: 12 verdict boundaries, 2 DWM calls, 6 crop boundaries, "
         "6 GDI failure paths")
 
 
@@ -814,8 +823,9 @@ def main() -> int:
             before_std=before["std"], applied=applied, readback_type=type_after,
             readback_hr=type_hr, native_alive=native_alive,
             foreground_unchanged=foreground_unchanged,
-            after_capture_ok=not (parent_after.error or child_after.error or region_after is None),
-            after_std=after["std"], mpv_exited=native_state is False,
+            after_capture_ok=not (parent_after.error or child_after.error or region_after is None
+                                  or after["n"] == 0),
+            after_n=after["n"], after_std=after["std"], mpv_exited=native_state is False,
         )
         verdict = classify(observation)
     except ProbeStop as exc:
