@@ -148,6 +148,31 @@ def paint_surface(w: QWidget, role: str,
     specular.setColorAt(1.0, QColor(255, 255, 255, 0))
     p.fillRect(body, specular)
 
+    # 14px 窄边缘色散：上/左主蓝、下/右辅蓝，边缘处最高约 23% alpha。
+    # 只做确定性的 SourceOver 混色，不位移背景、不降低主体的 alpha=255。
+    dispersion = 14.0
+    top = QLinearGradient(0, body.top(), 0, body.top() + dispersion)
+    top.setColorAt(0.0, _alpha(theme.AURORA_ACCENT, 58))
+    top.setColorAt(1.0, _alpha(theme.AURORA_ACCENT, 0))
+    p.fillRect(QRectF(body.left(), body.top(), body.width(), dispersion), top)
+
+    left_dispersion = QLinearGradient(body.left(), 0, body.left() + dispersion, 0)
+    left_dispersion.setColorAt(0.0, _alpha(theme.AURORA_ACCENT, 58))
+    left_dispersion.setColorAt(1.0, _alpha(theme.AURORA_ACCENT, 0))
+    p.fillRect(QRectF(body.left(), body.top(), dispersion, body.height()), left_dispersion)
+
+    bottom = QLinearGradient(0, body.bottom(), 0, body.bottom() - dispersion)
+    bottom.setColorAt(0.0, _alpha(theme.AURORA_ACCENT_SOFT, 50))
+    bottom.setColorAt(1.0, _alpha(theme.AURORA_ACCENT_SOFT, 0))
+    p.fillRect(QRectF(body.left(), body.bottom() - dispersion,
+                      body.width(), dispersion), bottom)
+
+    right = QLinearGradient(body.right(), 0, body.right() - dispersion, 0)
+    right.setColorAt(0.0, _alpha(theme.AURORA_ACCENT_SOFT, 50))
+    right.setColorAt(1.0, _alpha(theme.AURORA_ACCENT_SOFT, 0))
+    p.fillRect(QRectF(body.right() - dispersion, body.top(),
+                      dispersion, body.height()), right)
+
     # 14–22px 内缘压暗，给玻璃一点厚度；底部阴影仍画在材质矩形内部。
     edge = 22 if role == "side" else 18
     left = QLinearGradient(body.left(), 0, body.left() + edge, 0)
