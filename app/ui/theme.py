@@ -56,6 +56,13 @@ PRIMARY_FILL_HOVER = "#0A72E8"
 PRIMARY_FILL_DOWN = "#0056BD"
 PRIMARY_INK = "#FFFFFF"
 
+# “打开文件 / 导出”这类主操作使用石墨玻璃，不再与播放键的 Aurora 蓝争夺注意力。
+ACTION_FILL = "#2F3640"
+ACTION_FILL_HOVER = "#3A424E"
+ACTION_FILL_DOWN = "#262C34"
+ACTION_INK = "#F2F4F7"
+ACTION_BORDER = "rgba(255, 255, 255, 18)"
+
 # 选择色的可选值：设置页从这一份取，别在 UI 里另抄一遍色号。
 # 六支只派生文本选择等用户选择面；Aurora 信号与主操作不随这些身份色改变。
 ACCENTS: tuple[tuple[str, str], ...] = (
@@ -435,6 +442,18 @@ def qss() -> str:
     primary_focus = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, "
                      f"stop:0 {PRIMARY_FILL_HOVER}, stop:0.55 {PRIMARY_FILL}, "
                      f"stop:1 {PRIMARY_FILL_DOWN})")
+    action = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, "
+              f"stop:0 {ACTION_FILL_HOVER}, stop:0.55 {ACTION_FILL_HOVER}, "
+              f"stop:1 {ACTION_FILL})")
+    action_hover = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, "
+                    f"stop:0 {ACTION_FILL_HOVER}, stop:0.55 {ACTION_FILL_HOVER}, "
+                    f"stop:1 {QColor(ACTION_FILL).lighter(108).name()})")
+    action_down = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, "
+                   f"stop:0 {ACTION_FILL_DOWN}, stop:0.55 {ACTION_FILL_DOWN}, "
+                   f"stop:1 {QColor(ACTION_FILL_DOWN).darker(104).name()})")
+    action_focus = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, "
+                    f"stop:0 {ACTION_FILL_HOVER}, stop:0.55 {ACTION_FILL}, "
+                    f"stop:1 {ACTION_FILL_DOWN})")
     return f"""
 * {{ outline: none; font-family: {FONT_UI}; }}
 QWidget {{ color: {TEXT}; font-size: 13px; background: transparent; }}
@@ -594,11 +613,11 @@ QPushButton:pressed {{ background: {BG_ACTIVE}; }}
 QPushButton#Ghost {{ background: rgba(255, 255, 255, 8); border: 1px solid {HAIRLINE}; color: {TEXT_DIM}; }}
 QPushButton#Ghost:hover {{ background: rgba(255, 255, 255, 22); color: {TEXT}; }}
 QPushButton#Ghost:pressed {{ background: {BG_ACTIVE}; color: {TEXT}; }}
-QPushButton#Primary {{ background: {primary}; border: 1px solid {PRIMARY_FILL};
-                       color: {PRIMARY_INK}; font-weight: 600; }}
-QPushButton#Primary:hover {{ background: {primary_hover}; border-color: {PRIMARY_FILL_HOVER}; }}
-QPushButton#Primary:focus {{ background: {primary_focus}; }}
-QPushButton#Primary:pressed {{ background: {primary_down}; border-color: {PRIMARY_FILL_DOWN}; }}
+QPushButton#Primary {{ background: {action}; border: 1px solid {ACTION_BORDER};
+                       color: {ACTION_INK}; font-weight: 600; }}
+QPushButton#Primary:hover {{ background: {action_hover}; border-color: rgba(255, 255, 255, 28); }}
+QPushButton#Primary:focus {{ background: {action_focus}; }}
+QPushButton#Primary:pressed {{ background: {action_down}; border-color: rgba(255, 255, 255, 20); }}
 /* 主按钮的禁用档必须点名 id：`QPushButton:disabled` 的特异度低于 `#Primary`。 */
 QPushButton#Primary:disabled {{ background: {BG_HOVER}; border-color: {BORDER}; color: {TEXT_FAINT}; }}
 /* 页脚/页头的小命令：比正文按钮矮一档，仍保留描边，和"读数胶囊"不是同一种东西。 */

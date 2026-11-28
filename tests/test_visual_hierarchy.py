@@ -307,21 +307,32 @@ class VisualHierarchyTests(unittest.TestCase):
             for host in hosts:
                 host.close()
 
-    def test_primary_and_big_play_render_aurora_glass(self):
-        for name, size in (("Primary", (140, 36)), ("BigPlay", (48, 48))):
-            with self.subTest(control=name):
-                button = QToolButton() if name == "BigPlay" else QPushButton("播放")
-                button.setObjectName(name)
-                button.setFixedSize(*size)
-                image = self._render(button)
-                top = image.pixelColor(10, 3)
-                bottom = image.pixelColor(10, image.height() - 4)
-                for sample in (top, bottom):
-                    self.assertLess(self._hue_distance(sample.name(), theme.AURORA_ACCENT), 18)
-                    self.assertGreater(sample.saturation(), 120)
-                    self.assertGreaterEqual(theme.contrast(theme.PRIMARY_INK, sample.name()), 4.5)
-                self.assertNotEqual(top, bottom, "主操作应有可辨的玻璃明暗层")
-                button.close()
+    def test_primary_action_is_subdued_graphite_and_big_play_keeps_aurora(self):
+        primary = QPushButton("播放")
+        primary.setObjectName("Primary")
+        primary.setFixedSize(140, 36)
+        image = self._render(primary)
+        top = image.pixelColor(10, 3)
+        bottom = image.pixelColor(10, image.height() - 4)
+        for sample in (top, bottom):
+            self.assertLess(sample.saturation(), 80, "打开文件不应再使用醒目蓝色")
+            self.assertNotEqual(sample.name(), theme.AURORA_ACCENT.lower())
+            self.assertGreaterEqual(theme.contrast(theme.TEXT, sample.name()), 4.5)
+        self.assertNotEqual(top, bottom, "石墨主操作仍应有轻微明暗层")
+        primary.close()
+
+        big_play = QToolButton()
+        big_play.setObjectName("BigPlay")
+        big_play.setFixedSize(48, 48)
+        image = self._render(big_play)
+        top = image.pixelColor(10, 3)
+        bottom = image.pixelColor(10, image.height() - 4)
+        for sample in (top, bottom):
+            self.assertLess(self._hue_distance(sample.name(), theme.AURORA_ACCENT), 18)
+            self.assertGreater(sample.saturation(), 120)
+            self.assertGreaterEqual(theme.contrast(theme.PRIMARY_INK, sample.name()), 4.5)
+        self.assertNotEqual(top, bottom, "播放键应保留 Aurora 玻璃明暗层")
+        big_play.close()
 
     def test_menu_selection_is_neutral_and_checked_ink_is_aurora(self):
         menu = QMenu()

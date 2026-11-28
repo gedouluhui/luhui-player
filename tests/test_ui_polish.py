@@ -399,9 +399,9 @@ def theme_measure() -> dict:
         btn.deleteLater()
         pump(20)
     return {"normal": normal, "normal_top": normal_top, "pressed": pressed,
-            "disabled": disabled, "want_normal": theme.PRIMARY_FILL.upper(),
-            "want_top": theme.PRIMARY_FILL_HOVER.upper(),
-            "want_pressed": theme.PRIMARY_FILL_DOWN.upper(),
+            "disabled": disabled, "want_normal": theme.ACTION_FILL.upper(),
+            "want_top": theme.ACTION_FILL_HOVER.upper(),
+            "want_pressed": theme.ACTION_FILL_DOWN.upper(),
             "want_disabled": theme.BG_HOVER.upper()}
 
 
@@ -413,13 +413,12 @@ def judge_theme(d: dict) -> list[str]:
         bad.append(f"常态顶 {d['normal_top']} ≠ {d['want_top']}（玻璃渐变受光端）")
     if _same(d["normal_top"], d["normal"]):
         bad.append("常态玻璃渐变没有明暗层")
-    if theme.contrast(theme.PRIMARY_INK, d["normal_top"]) < 4.5:
-        bad.append("主按钮白字对渐变受光端不足 4.5:1")
+    if theme.contrast(theme.ACTION_INK, d["normal_top"]) < 4.5:
+        bad.append("主按钮文字对渐变受光端不足 4.5:1")
     for key in ("normal_top", "normal", "pressed"):
         color = QColor(d[key])
-        delta = abs(color.hue() - QColor(theme.AURORA_ACCENT).hue())
-        if min(delta, 360 - delta) >= 18 or color.saturation() <= 120:
-            bad.append(f"{key} 不是 Aurora 蓝玻璃：{d[key]}")
+        if color.saturation() >= 80 or color.name() == theme.AURORA_ACCENT:
+            bad.append(f"{key} 不是低对比石墨玻璃：{d[key]}")
     if _same(d["want_pressed"], d["want_normal"]):
         bad.append("按下色与常态同值（令牌没派生出来）")
     if not _same(d["pressed"], d["want_pressed"]):
@@ -780,7 +779,7 @@ def main() -> int:
 
     th = theme_measure()
     bad_theme = judge_theme(th)
-    check("主按钮三态：Aurora 玻璃渐变、白字达标、按下更深、禁用退中性底",
+    check("主按钮三态：石墨玻璃渐变、文字达标、按下更深、禁用退中性底",
           not bad_theme, "；".join(bad_theme[:4]))
 
     st = stats_measure()
