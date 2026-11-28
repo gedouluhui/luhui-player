@@ -220,15 +220,23 @@ def _colorref(color: str) -> int:
     return (b << 16) | (g << 8) | r
 
 
+def caption_is_dark(color: str) -> bool:
+    """按caption亮度决定Windows原生标题栏该用深色还是浅色模式。"""
+    s = str(color or "").strip().lstrip("#")
+    if len(s) != 6:
+        return True
+    try:
+        r, g, b = (int(s[i:i + 2], 16) for i in (0, 2, 4))
+    except ValueError:
+        return True
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0 < 0.5
+
+
 def dark_caption(hwnd: int, caption: str, text: str, border: str) -> bool:
-    """把原生标题栏染成深色。
+    """把原生标题栏调到与播放器一致的明暗模式。
 
-    标准对话框（设置、快捷键、工坊）保留系统标题栏是为了拖动/贴边/无障碍都照旧；
-    但系统默认按"浅色应用"画那条 caption，深色播放器里弹出来时顶上一整条白，
-    会立刻变成"两套软件"。Win11 直接给 caption/border/text 三个颜色；Win10 只开
-    immersive dark 开关，标题栏随系统深色主题走。
-
-    返回是否至少有一条属性被接受：全失败也不该妨碍对话框出现，所以调用方不拿它当错误。
+    Win11直接给caption/border/text三个颜色；Win10用immersive dark开关。
+    返回是否至少有一条属性被接受，失败不阻止对话框出现。
     """
     if not hwnd:
         return False
@@ -244,7 +252,7 @@ def dark_caption(hwnd: int, caption: str, text: str, border: str) -> bool:
             except OSError:
                 continue
             ok = ok or hr == 0
-    val = wt.DWORD(1)
+    val = wt.DWORD(1 if caption_is_dark(caption) else 0)
     for attr in (DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_USE_IMMERSIVE_DARK_MODE_OLD):
         try:
             hr = dwmapi.DwmSetWindowAttribute(h, attr, ctypes.byref(val), ctypes.sizeof(val))

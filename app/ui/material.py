@@ -1,4 +1,4 @@
-"""标题栏与侧栏的材质面：极暗的多层渐变 + 细噪点 + 受光边，做出 Mica 那种"不是一块死黑"的深度。
+"""标题栏、侧栏与控制条的浅色玻璃材质：多层渐变 + 细噪点 + 受光边 + 柔和阴影。
 
 为什么是自绘而不是真正的 DWM Mica/Acrylic：那两条路都要求顶层窗口
 `WA_TranslucentBackground`（整窗逐像素透明）。而 mpv 是用 `--wid` 挂进来的**原生子窗口**，
@@ -67,24 +67,22 @@ def paint_surface(w: QWidget, role: str) -> None:
     p.fillRect(body, g)
     p.drawTiledPixmap(body, _noise_tile())
 
-    # 顶部受光：1px 亮线 + 14px 衰减。PWM 调光下这一道决定"有没有厚度"。
-    hi = QLinearGradient(0, body.top(), 0, body.top() + 14)
-    hi.setColorAt(0.0, QColor(255, 255, 255, 16))
+    # 顶部受光：浅色玻璃靠一道柔和高光与底部阴影表达厚度。
+    hi = QLinearGradient(0, body.top(), 0, body.top() + 18)
+    hi.setColorAt(0.0, QColor(255, 255, 255, 120))
     hi.setColorAt(1.0, QColor(255, 255, 255, 0))
-    p.fillRect(QRectF(body.left(), body.top(), body.width(), 14), hi)
+    p.fillRect(QRectF(body.left(), body.top(), body.width(), 18), hi)
 
     if role == "side":
-        # 左侧内阴影：玻璃板贴着画面那一侧收进去一点，侧栏才像"压在"画面上而不是并排。
-        sh = QLinearGradient(body.left(), 0, body.left() + 12, 0)
-        sh.setColorAt(0.0, QColor(0, 0, 0, 46))
-        sh.setColorAt(1.0, QColor(0, 0, 0, 0))
-        p.fillRect(QRectF(body.left(), body.top(), 12, body.height()), sh)
+        sh = QLinearGradient(body.left(), 0, body.left() + 14, 0)
+        sh.setColorAt(0.0, QColor(15, 23, 42, 24))
+        sh.setColorAt(1.0, QColor(15, 23, 42, 0))
+        p.fillRect(QRectF(body.left(), body.top(), 14, body.height()), sh)
     elif role == "title":
-        # 标题栏底部一道淡影：它下面就是画面，平切会显得两层贴纸。
-        sh = QLinearGradient(0, body.bottom() - 6, 0, body.bottom())
-        sh.setColorAt(0.0, QColor(0, 0, 0, 0))
-        sh.setColorAt(1.0, QColor(0, 0, 0, 34))
-        p.fillRect(QRectF(body.left(), body.bottom() - 6, body.width(), 6), sh)
+        sh = QLinearGradient(0, body.bottom() - 7, 0, body.bottom())
+        sh.setColorAt(0.0, QColor(15, 23, 42, 0))
+        sh.setColorAt(1.0, QColor(15, 23, 42, 20))
+        p.fillRect(QRectF(body.left(), body.bottom() - 7, body.width(), 7), sh)
 
 
 class Surface(QWidget):

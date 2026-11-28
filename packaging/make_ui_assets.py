@@ -77,8 +77,8 @@ def make_switch(path: str, on: bool) -> None:
 # 小箭头/对勾：24×24 的逻辑网格画成 48×48，QSS 再缩到 10~14px 显示。
 # 和 `app/ui/icons.py` 的矢量图标同一套坐标，改一处口径两边不会漂。
 GLYPH_SCALE = 2
-GLYPH_DIM = "#A8AFA5"       # TEXT_DIM
-GLYPH_TEXT = "#F2EFE6"      # TEXT
+GLYPH_DIM = "#5E6875"       # TEXT_DIM
+GLYPH_TEXT = "#3B4450"      # 浅色玻璃上的勾选记号
 
 
 def make_glyph(path: str, points: list[tuple[float, float]], color: str,

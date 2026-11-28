@@ -12,9 +12,11 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, ROOT)
 
 from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QLabel, QLineEdit,
-                             QProgressBar, QPushButton, QSlider, QSpinBox, QToolButton)
+                             QProgressBar, QPushButton, QSlider, QSpinBox, QToolButton, QWidget)
 
+from app import win32
 from app.ui import theme
 from app.ui.main_window import _EmptyPage
 from app.ui.scrubber import Scrubber
@@ -101,6 +103,39 @@ class VisualHierarchyTests(unittest.TestCase):
         self.assertIn(theme.GLASS_TOP, sheet)
         self.assertIn(theme.GLASS_BOTTOM, sheet)
 
+    def test_shell_uses_light_glass_instead_of_black_and_white(self):
+        self.assertTrue(getattr(theme, "IS_LIGHT", False), "外壳应使用浅色玻璃主题")
+        self.assertGreater(QColor(theme.BG).lightness(), 180)
+        self.assertLess(QColor(theme.TEXT).lightness(), 90)
+        self.assertGreater(QColor(theme.GLASS_TOP).lightness(), 220)
+        self.assertTrue(hasattr(theme, "SHADOW"), "缺少柔和阴影令牌")
+
+    def test_primary_controls_and_volume_handle_are_graphite(self):
+        self.assertTrue(hasattr(theme, "SLIDER_HANDLE_COLOR"), "缺少独立滑轨把手令牌")
+        self.assertNotEqual(theme.SLIDER_HANDLE_COLOR.lower(), "#ffffff")
+        self.assertLess(QColor(theme.PRIMARY_FILL).lightness(), 110)
+        slider = QSlider(Qt.Horizontal)
+        slider.setRange(0, 100)
+        slider.setValue(0)
+        slider.setFixedSize(120, 24)
+        image = self._render(slider)
+        colors = {image.pixelColor(x, y).name()
+                  for y in range(image.height()) for x in range(image.width())}
+        self.assertIn(theme.SLIDER_HANDLE_COLOR.lower(), colors)
+        self.assertNotIn("#ffffff", colors)
+
+    def test_welcome_card_has_a_soft_shadow(self):
+        page = _EmptyPage()
+        page.show()
+        self.app.processEvents()
+        card = page.findChild(QWidget, "WelcomeCard")
+        self.assertIsNotNone(card)
+        self.assertIsNotNone(card.graphicsEffect(), "玻璃卡片缺少柔和阴影")
+        page.close()
+
+    def test_native_caption_follows_light_shell(self):
+        self.assertFalse(win32.caption_is_dark(theme.BG_DEEP))
+
     def test_empty_page_feels_like_a_native_media_app(self):
         page = _EmptyPage()
         page.show()
@@ -131,7 +166,7 @@ class VisualHierarchyTests(unittest.TestCase):
         image = self._render(scrub)
         colors = {image.pixelColor(x, y).name()
                   for y in range(image.height()) for x in range(image.width())}
-        self.assertIn(theme.ACCENT.lower(), colors)
+        self.assertIn(theme.ACCENT_TEXT.lower(), colors)
 
 
 if __name__ == "__main__":

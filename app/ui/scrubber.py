@@ -193,12 +193,12 @@ class Scrubber(QWidget):
             hx = self._x_at(frac * self._dur)
             # 悬停预览：从播放头到光标之间先铺一层淡主色，落点在哪一秒不用等点击才看见。
             if self._hover_x is not None and not self._dragging and self._hover_x > hx:
-                p.setBrush(QColor(theme.ACCENT))
+                p.setBrush(QColor(theme.ACCENT_TEXT))
                 p.setOpacity(0.28)
                 p.drawRoundedRect(QRectF(hx, r.top(), self._hover_x - hx, r.height()),
                                   self.THICK / 2, self.THICK / 2)
                 p.setOpacity(1.0)
-            p.setBrush(QColor(theme.ACCENT))
+            p.setBrush(QColor(theme.ACCENT_TEXT))
             p.drawRoundedRect(QRectF(r.left(), r.top(), max(0.0, hx - r.left()), r.height()),
                               self.THICK / 2, self.THICK / 2)
 
@@ -217,13 +217,13 @@ class Scrubber(QWidget):
             # 外层一圈淡主色是"光晕"，不是描边——让 12px 的圆在 3px 轨道上有个落点。
             if self._dragging or self._hover_x is not None:
                 d = 14.0 if self._dragging else 11.0
-                glow = QColor(theme.ACCENT)
+                glow = QColor(theme.ACCENT_TEXT)
                 glow.setAlpha(56)
                 p.setPen(Qt.NoPen)
                 p.setBrush(glow)
                 p.drawEllipse(QRectF(hx - d / 2 - 3, r.center().y() - d / 2 - 3, d + 6, d + 6))
                 p.setBrush(QColor(theme.PRIMARY_FILL))
-                p.setPen(QPen(QColor(theme.BG_DEEP), 2.0))
+                p.setPen(QPen(QColor(theme.BORDER_SOFT), 2.0))
                 p.drawEllipse(QRectF(hx - d / 2, r.center().y() - d / 2, d, d))
 
         # 悬停时间气泡
@@ -249,7 +249,7 @@ class Scrubber(QWidget):
         ax = self._x_at(a)
         bx = self._x_at(b) if b is not None else None
         band_y = r.top() - 4.6
-        accent = QColor(theme.ACCENT)
+        accent = QColor(theme.ACCENT_TEXT)
         if bx is not None:
             fill = QColor(accent)
             fill.setAlpha(150)

@@ -30,6 +30,7 @@ from PyQt5.QtCore import QAbstractNativeEventFilter, QCoreApplication, Qt, QTime
 from PyQt5.QtWidgets import QWidget
 
 from .. import win32
+from . import theme
 
 HTCAPTION_EDGE = 4          # 顶边只让出 4px 给缩放，其余归标题拖动
 
@@ -111,6 +112,7 @@ class Chrome(QAbstractNativeEventFilter):
             # Qt 在状态变化时会按它认为的 flags 重写样式位，把我们加的框架位抹掉，
             # 所以进出全屏/最小化之后都要补一次，否则阴影、圆角、贴边快照一起丢。
             win32.add_frame_styles(hwnd)
+            win32.dark_caption(hwnd, theme.BG_DEEP, theme.TEXT, theme.BORDER_SOFT)
 
     # ---------- 原生消息 ----------
     def nativeEventFilter(self, eventType, message):

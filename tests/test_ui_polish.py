@@ -339,8 +339,9 @@ def judge_hover(d: dict) -> list[str]:
     bad: list[str] = []
     if not d["is_swap"]:
         bad.append("关闭钮还是普通 QToolButton（悬停换不了图）")
-    if not (140 <= d["normal_bright"] <= 200):
-        bad.append(f"常态图标最亮值 {d['normal_bright']}（应为 TEXT_DIM 档 140~200）")
+    want_normal = min(QColor(theme.TEXT_DIM).getRgb()[:3])
+    if abs(d["normal_bright"] - want_normal) > 3:
+        bad.append(f"常态图标最亮值 {d['normal_bright']}（应为 TEXT_DIM 档 {want_normal}）")
     if d["hot_bright"] < 230:
         bad.append(f"悬停图标最亮值 {d['hot_bright']}（红底上不够亮，要 ≥230）")
     if d["hot_key"] == d["normal_key"]:

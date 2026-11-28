@@ -125,7 +125,7 @@ class _CardDelegate(QStyledItemDelegate):
         p.restore()
 
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor(theme.ACCENT) if selected else
+        p.setPen(QPen(QColor(theme.ACCENT_TEXT) if selected else
                       motion.mix_color(theme.BORDER_SOFT, theme.BORDER, fade),
                       1.0 if selected else 0.8))
         p.drawRoundedRect(poster.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
@@ -141,7 +141,7 @@ class _CardDelegate(QStyledItemDelegate):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(0, 0, 0, 110))
             p.drawRoundedRect(track, 1.25, 1.25)
-            p.setBrush(QColor(theme.ACCENT))
+            p.setBrush(QColor(theme.ACCENT_TEXT))
             p.drawRoundedRect(QRectF(track.left(), track.top(),
                                      max(1.0, track.width() * min(1.0, frac)), track.height()),
                               1.25, 1.25)
@@ -565,8 +565,8 @@ class LibraryPanel(QWidget):
     def _paint_scope_icon(self) -> None:
         on = self.btn_scope.isChecked()
         self.btn_scope.setIcon(icons.icon("history", 16,
-                                          theme.ACCENT_TEXT if on else theme.TEXT_DIM,
-                                          theme.ACCENT if on else theme.TEXT))
+                                          theme.ACCENT_TEXT_TEXT if on else theme.TEXT_DIM,
+                                          theme.ACCENT_TEXT if on else theme.TEXT))
 
     def refresh_accent(self) -> None:
         # 勾选态的图标颜色是主色派生值，换主题后旧位图还挂在缓存键的另一侧。

@@ -12,7 +12,8 @@ import time
 
 from PyQt5.QtCore import QEvent, QPoint, QRectF, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QFontMetrics, QKeySequence, QPainter, QRadialGradient
-from PyQt5.QtWidgets import (QApplication, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QLabel,
+from PyQt5.QtWidgets import (QApplication, QDialog, QFileDialog, QGraphicsDropShadowEffect,
+                             QGridLayout, QHBoxLayout, QLabel,
                              QMenu, QPushButton, QShortcut, QSizePolicy,
                              QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -2429,6 +2430,13 @@ class _EmptyPage(QWidget):
         card.setAttribute(Qt.WA_StyledBackground, True)
         card.setFixedWidth(520)
         card.setMinimumHeight(306)
+        shadow = QGraphicsDropShadowEffect(card)
+        shadow.setBlurRadius(42)
+        shadow.setOffset(0, 12)
+        shadow_color = QColor(theme.SHADOW)
+        shadow_color.setAlpha(theme.SHADOW_ALPHA)
+        shadow.setColor(shadow_color)
+        card.setGraphicsEffect(shadow)
         clay = QVBoxLayout(card)
         clay.setSpacing(0)
         clay.setContentsMargins(36, 30, 36, 28)

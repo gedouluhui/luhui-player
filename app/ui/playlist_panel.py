@@ -69,7 +69,7 @@ class _PlaylistDelegate(QStyledItemDelegate):
 
         if current:
             p.setPen(Qt.NoPen)
-            p.setBrush(QColor(theme.ACCENT))
+            p.setBrush(QColor(theme.ACCENT_TEXT))
             p.drawRoundedRect(QRectF(r.left() + 1, r.center().y() - 8, 2.5, 16), 1.25, 1.25)
 
         # 序号：等宽、低对比，滚一遍能对上是第几首，但不跟片名抢。
@@ -87,7 +87,7 @@ class _PlaylistDelegate(QStyledItemDelegate):
             mid = r.center().y()
             for i, h in enumerate((7.0, 12.0, 9.0)):
                 p.setPen(Qt.NoPen)
-                p.setBrush(QColor(theme.ACCENT))
+                p.setBrush(QColor(theme.ACCENT_TEXT))
                 x = base + i * 4.5
                 p.drawRoundedRect(QRectF(x, mid - h / 2, 2.5, h), 1.25, 1.25)
 
@@ -132,7 +132,7 @@ class _PlaylistList(QListWidget):
         self._drop_line.setFixedHeight(2)
         self._drop_line.setAttribute(Qt.WA_TransparentForMouseEvents)
         self._drop_line.setStyleSheet(
-            f"background: {theme.ACCENT}; border: none; border-radius: 1px;")
+            f"background: {theme.ACCENT_TEXT}; border: none; border-radius: 1px;")
         self._drop_line.hide()
 
     # ---------- 键盘 ----------

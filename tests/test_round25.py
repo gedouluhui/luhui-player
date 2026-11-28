@@ -607,7 +607,7 @@ def t_pressed_states() -> tuple[bool, str]:
     """按下档必须存在且和悬停档不同（滑轨/窗钮/幽灵按钮）。"""
     sheet = theme.set_accent(theme.ACCENT_DEFAULT)
     need = {
-        "滑轨按下": f"QSlider::handle:horizontal:pressed {{ background: {theme.PRIMARY_FILL_DOWN}; }}",
+        "滑轨按下": f"QSlider::handle:horizontal:pressed {{ background: {theme.SLIDER_HANDLE_DOWN}; }}",
         "窗钮按下": "#CaptionBtn:pressed",
         "关闭钮按下": "#CloseBtn:pressed",
         "幽灵按钮按下": "QPushButton#Ghost:pressed",
