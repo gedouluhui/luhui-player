@@ -26,6 +26,7 @@ from . import theme
 
 _TILE: QPixmap | None = None
 _FLOW: QPixmap | None = None
+_TEXTURE: QPixmap | None = None
 
 
 def _noise_tile() -> QPixmap:
@@ -49,7 +50,7 @@ def _noise_tile() -> QPixmap:
 
 
 def _flow_tile() -> QPixmap:
-    """低频正弦带：模拟折射位移的明暗流向，不采样桌面，也不引入透明。"""
+    """低频 Aurora 正弦带：模拟折射位移的色相流向，不采样桌面。"""
     global _FLOW
     if _FLOW is not None:
         return _FLOW
@@ -61,10 +62,23 @@ def _flow_tile() -> QPixmap:
             wave = (math.sin(x * 0.105 + math.sin(y * 0.052) * 1.8)
                     * math.cos(y * 0.082 - x * 0.027))
             alpha = 2 + int((wave + 1.0) * 1.5)
-            color = QColor(255, 255, 255, alpha) if wave >= 0 else QColor(38, 55, 72, alpha)
+            color = QColor(theme.AURORA_ACCENT_SOFT if wave >= 0 else theme.AURORA_ACCENT)
+            color.setAlpha(alpha)
             img.setPixelColor(x, y, color)
     _FLOW = QPixmap.fromImage(img)
     return _FLOW
+
+
+def _texture_tile() -> QPixmap:
+    """把细噪点与低频带预合成一张瓦片，减少每帧整面 blit。"""
+    global _TEXTURE
+    if _TEXTURE is None:
+        img = _flow_tile().toImage()
+        p = QPainter(img)
+        p.drawTiledPixmap(QRectF(0, 0, img.width(), img.height()), _noise_tile())
+        p.end()
+        _TEXTURE = QPixmap.fromImage(img)
+    return _TEXTURE
 
 
 def _alpha(color: str, alpha: int) -> QColor:
@@ -112,25 +126,11 @@ def paint_surface(w: QWidget, role: str,
     g.setColorAt(1.0, QColor(theme.GLASS_BOTTOM))
     p.fillRect(body, g)
 
-    # 两层确定性纹理：细噪点打散 banding，低频正弦带制造折射位移的错觉。
-    p.drawTiledPixmap(body, _flow_tile())
-    p.drawTiledPixmap(body, _noise_tile())
-
-    # Aurora 只铺极淡的冷色流动，不替代用户主色，也不采样桌面背景。
-    span = max(body.width(), body.height())
-    aurora = QRadialGradient(body.right(), body.top(), span)
-    aurora.setColorAt(0.0, QColor(198, 236, 223, 66))
-    aurora.setColorAt(0.42, _alpha(theme.AURORA_ACCENT, 22))
-    aurora.setColorAt(1.0, _alpha(theme.AURORA_ACCENT_SOFT, 0))
-    p.fillRect(body, aurora)
-    band = QLinearGradient(body.left(), body.bottom(), body.right(), body.top())
-    band.setColorAt(0.0, _alpha(theme.AURORA_ACCENT_SOFT, 0))
-    band.setColorAt(0.48, _alpha(theme.AURORA_ACCENT, 12))
-    band.setColorAt(0.56, _alpha(theme.AURORA_ACCENT_SOFT, 20))
-    band.setColorAt(1.0, _alpha(theme.AURORA_ACCENT, 0))
-    p.fillRect(body, band)
+    # 细噪点与低频 Aurora 正弦带预合成一张瓦片，减少每帧整面 blit。
+    p.drawTiledPixmap(body, _texture_tile())
 
     # 左上第二光源：偏冷的轮廓光，和指针暖白高光分开。
+    span = max(body.width(), body.height())
     rim = QRadialGradient(body.left(), body.top(), span * 0.92)
     rim.setColorAt(0.0, QColor(220, 235, 255, 82))
     rim.setColorAt(0.45, QColor(220, 235, 255, 24))
