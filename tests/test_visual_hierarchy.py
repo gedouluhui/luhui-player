@@ -12,10 +12,12 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, ROOT)
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QLineEdit,
-                             QProgressBar, QPushButton, QSlider, QSpinBox)
+from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QLabel, QLineEdit,
+                             QProgressBar, QPushButton, QSlider, QSpinBox, QToolButton)
 
 from app.ui import theme
+from app.ui.main_window import _EmptyPage
+from app.ui.scrubber import Scrubber
 
 
 class VisualHierarchyTests(unittest.TestCase):
@@ -65,25 +67,71 @@ class VisualHierarchyTests(unittest.TestCase):
         self.assertEqual(theme.PROGRESS_FILL.lower(), image.pixelColor(20, 3).name())
         self.assertNotEqual(theme.ACCENT.lower(), image.pixelColor(20, 3).name())
 
-    def test_focus_rings_are_neutral_for_parameter_controls(self):
-        self.assertTrue(hasattr(theme, "FOCUS_RING"), "缺少中性焦点环令牌")
+    def test_focus_states_never_draw_a_ring(self):
+        self.assertFalse(hasattr(theme, "FOCUS_RING"), "焦点态不应再有任何环或边框令牌")
+        sheet = theme.qss()
+        focus_lines = [line for line in sheet.splitlines() if ":focus" in line]
+        self.assertTrue(focus_lines)
+        for line in focus_lines:
+            self.assertNotIn("border", line, line)
         widgets = [QSlider(Qt.Horizontal), QPushButton("按钮"), QLineEdit(),
                    QComboBox(), QSpinBox(), QCheckBox("开关")]
-        for widget in widgets:
-            widget.setFixedSize(120, 30)
-            widget.show()
-            widget.setFocus()
-            self.app.processEvents()
-            image = widget.grab().toImage()
-            colors = {image.pixelColor(x, y).name()
-                      for y in range(image.height()) for x in range(image.width())}
-            self.assertNotIn(theme.ACCENT.lower(), colors, type(widget).__name__)
-            if isinstance(widget, QSlider):
-                self.assertIn(theme.FOCUS_RING.lower(), colors, type(widget).__name__)
-            widget.hide()
+        try:
+            for color, _label in theme.ACCENTS:
+                self.app.setStyleSheet(theme.set_accent(color))
+                for widget in widgets:
+                    widget.setFixedSize(120, 30)
+                    widget.show()
+                    widget.setFocus()
+                    self.app.processEvents()
+                    image = widget.grab().toImage()
+                    colors = {image.pixelColor(x, y).name()
+                              for y in range(image.height()) for x in range(image.width())}
+                    self.assertNotIn(theme.ACCENT.lower(), colors, f"{color} {type(widget).__name__}")
+                    self.assertNotIn("#d9d3c3", colors, f"{color} {type(widget).__name__}")
+                    widget.hide()
+        finally:
+            self.app.setStyleSheet(theme.set_accent(theme.ACCENT_DEFAULT))
 
-    def test_primary_tab_keeps_accent(self):
-        self.assertIn("#TabBtn:checked", theme.qss())
+    def test_glass_material_tokens_drive_surfaces(self):
+        for token in ("GLASS_TOP", "GLASS_BOTTOM", "GLASS_HIGHLIGHT"):
+            self.assertTrue(hasattr(theme, token), f"缺少玻璃材质令牌 {token}")
+        sheet = theme.qss()
+        self.assertIn("qlineargradient", sheet)
+        self.assertIn(theme.GLASS_TOP, sheet)
+        self.assertIn(theme.GLASS_BOTTOM, sheet)
+
+    def test_empty_page_feels_like_a_native_media_app(self):
+        page = _EmptyPage()
+        page.show()
+        self.app.processEvents()
+        title = page.findChild(QLabel, "HeroTitle")
+        self.assertIsNotNone(title)
+        self.assertEqual(title.text(), "打开媒体")
+        self.assertNotIn("Serif", title.font().family())
+        self.assertIsNone(page.findChild(QLabel, "Eyebrow"))
+        self.assertFalse(hasattr(page, "_art"), "首屏不应有营销式巨幅品牌水印")
+        page.close()
+
+    def test_sidebar_tab_uses_neutral_material_not_accent(self):
+        tab = QToolButton()
+        tab.setObjectName("TabBtn")
+        tab.setCheckable(True)
+        tab.setChecked(True)
+        tab.setFixedSize(80, 34)
+        image = self._render(tab)
+        colors = {image.pixelColor(x, y).name()
+                  for y in range(image.height()) for x in range(image.width())}
+        self.assertNotIn(theme.ACCENT.lower(), colors)
+
+    def test_primary_timeline_keeps_accent(self):
+        scrub = Scrubber()
+        scrub.setFixedSize(200, 32)
+        scrub.set_state(50, 100)
+        image = self._render(scrub)
+        colors = {image.pixelColor(x, y).name()
+                  for y in range(image.height()) for x in range(image.width())}
+        self.assertIn(theme.ACCENT.lower(), colors)
 
 
 if __name__ == "__main__":

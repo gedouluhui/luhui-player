@@ -550,7 +550,7 @@ def t_osd_elide() -> tuple[bool, str]:
 
 
 def t_accent_refresh() -> tuple[bool, str]:
-    """换主色后：logo/倍速胶囊热刷新，选中工具图标保持中性不随品牌色跳动。"""
+    """换主色后：logo/倍速胶囊/选中工具图标保持中性，不随品牌色跳动。"""
     old_accent = theme.ACCENT
     hits: list[int] = []
     theme.on_accent(lambda: hits.append(1))
@@ -590,10 +590,10 @@ def t_accent_refresh() -> tuple[bool, str]:
         after_logo = tb.logo.pixmap().cacheKey()
         after_icon = bar.btn_loop.icon().cacheKey()
         after_chip = bar.lbl_speed.styleSheet()
-        ok = (hits and before_logo != after_logo and before_icon == after_icon
-              and theme.ACCENT_TEXT in after_chip and before_chip != after_chip)
-        return ok, (f"钩子={len(hits)} logo={before_logo != after_logo} "
-                    f"选中图标保持中性={before_icon == after_icon} 胶囊={theme.ACCENT_TEXT in after_chip}")
+        ok = (hits and before_logo == after_logo and before_icon == after_icon
+              and before_chip == after_chip and theme.ACCENT_TEXT not in after_chip)
+        return ok, (f"钩子={len(hits)} logo保持中性={before_logo == after_logo} "
+                    f"选中图标保持中性={before_icon == after_icon} 胶囊保持中性={before_chip == after_chip}")
     finally:
         theme.set_accent(old_accent)
         theme.notify_accent()
@@ -658,7 +658,7 @@ def main() -> int:
     check("续播：每条目各回各的位置", t_resume_each_track)
     check("对比度：弱化文字过 AA", t_faint_contrast)
     check("OSD：长文本中间省略", t_osd_elide)
-    check("主色：logo/胶囊热刷新，选中图标保持中性", t_accent_refresh)
+    check("主色：logo/胶囊/选中图标保持中性", t_accent_refresh)
     check("QSS：滑轨/窗钮/幽灵按钮有按下档", t_pressed_states)
     check("图标：DPR 跟随屏幕并进缓存键", t_icon_dpr)
 

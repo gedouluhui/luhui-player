@@ -7,11 +7,12 @@
 from __future__ import annotations
 
 from PyQt5.QtCore import QSize, Qt, pyqtSignal
+from PyQt5.QtGui import QPainter
 from PyQt5.QtWidgets import (QHBoxLayout, QLabel, QLayout, QSizePolicy, QSlider,
                              QSpacerItem, QToolButton, QVBoxLayout, QWidget)
 
 from ..engine.player import MpvPlayer
-from . import form_rows, icons, theme
+from . import form_rows, icons, material, theme
 from .scrubber import Scrubber, fmt_time
 
 M = theme.M
@@ -34,6 +35,7 @@ class ControlsBar(QWidget):
         self.p = player
         self.cfg = cfg
         self.setObjectName("ControlsBar")
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self._fs = False
         self._dragging = False
         self._loop_idx = 0
@@ -191,6 +193,9 @@ class ControlsBar(QWidget):
         # 内核还没启动时不会有任何 paused/idle 事件，初态得自己画一次（否则是 ⏸）。
         self._paint_play_icon()
         theme.on_accent(self._refresh_accent)
+
+    def paintEvent(self, _ev):          # noqa: N802 — Qt 命名
+        material.paint_surface(self, "controls")
 
     def _refresh_accent(self) -> None:
         """主色换了：勾选态图标与倍速胶囊的颜色是主色派生值，得当场重画。
@@ -508,10 +513,6 @@ class ControlsBar(QWidget):
         self._speed = float(s)
         form_rows.paint_key_tip(self.btn_speed)
         self.lbl_speed.setText(f"{self._speed:g}x")
-        # ACCENT_TEXT 而不是 ACCENT：这颗 chip 是**字**，字要落在 BG_HOVER 上读，
-        # 六档主色里有三档（蓝/紫/橙）原色铺在这个底上不够对比（体检那一轮量出来的）。
-        self.lbl_speed.setStyleSheet(
-            f"color: {theme.ACCENT_TEXT if abs(self._speed - 1.0) > 1e-3 else theme.TEXT_DIM};")
 
     def _on_info(self, info: dict) -> None:
         if "shuffle" in info:

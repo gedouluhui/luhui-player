@@ -71,7 +71,7 @@ class TitleBar(QWidget):
         row.setSpacing(10)
 
         self.logo = QLabel(self)
-        self.logo.setPixmap(icons.pixmap("logo", 20, theme.ACCENT))
+        self.logo.setPixmap(icons.pixmap("logo", 20, theme.TEXT))
         row.addWidget(self.logo, 0, Qt.AlignVCenter)
 
         brand = QLabel(cfgmod.APP_TITLE, self)
@@ -110,10 +110,6 @@ class TitleBar(QWidget):
         row.addWidget(caps, 0)
         self.set_document("")       # 首帧没有片名：只留品牌，不留一条空竖线
         self._fit_height()
-        theme.on_accent(self.refresh_accent)
-
-    def refresh_accent(self) -> None:
-        self.logo.setPixmap(icons.pixmap("logo", 20, theme.ACCENT))
 
     def paintEvent(self, _ev):          # noqa: N802 — Qt 命名
         # QSS 先铺了一遍 BG_DEEP，这里在它上面加厚度（渐变/噪点/受光/底影）。

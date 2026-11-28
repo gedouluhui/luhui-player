@@ -20,6 +20,8 @@ from PyQt5.QtCore import QRectF, Qt
 from PyQt5.QtGui import QColor, QImage, QLinearGradient, QPainter, QPixmap
 from PyQt5.QtWidgets import QWidget
 
+from . import theme
+
 _TILE: QPixmap | None = None
 
 
@@ -48,20 +50,20 @@ def paint_surface(w: QWidget, role: str) -> None:
     p = QPainter(w)
     p.setRenderHint(QPainter.Antialiasing, False)
     r = w.rect()
-    if role == "title":
-        # 最后一行留给 QSS 的 border-bottom
-        body = r.adjusted(0, 0, 0, -1)
+    if role in ("title", "controls"):
+        # 标题栏最后一行留给 QSS 分隔线；控制条占满整个材质矩形。
+        body = r.adjusted(0, 0, 0, -1 if role == "title" else 0)
         g = QLinearGradient(0, body.top(), 0, max(body.top() + 1, body.bottom()))
-        g.setColorAt(0.0, QColor("#111512"))
-        g.setColorAt(0.42, QColor("#0A0D0B"))
-        g.setColorAt(1.0, QColor("#080A09"))
+        g.setColorAt(0.0, QColor(theme.GLASS_TOP))
+        g.setColorAt(0.42, QColor(theme.BG_DEEP))
+        g.setColorAt(1.0, QColor(theme.GLASS_BOTTOM))
     else:
         # 第一列留给 QSS 的 border-left
         body = r.adjusted(1, 0, 0, 0)
         g = QLinearGradient(0, body.top(), 0, max(body.top() + 1, body.bottom()))
-        g.setColorAt(0.0, QColor("#141814"))
-        g.setColorAt(0.28, QColor("#0F1310"))
-        g.setColorAt(1.0, QColor("#0B0E0C"))
+        g.setColorAt(0.0, QColor(theme.GLASS_TOP))
+        g.setColorAt(0.28, QColor(theme.BG_RAISE))
+        g.setColorAt(1.0, QColor(theme.GLASS_BOTTOM))
     p.fillRect(body, g)
     p.drawTiledPixmap(body, _noise_tile())
 
@@ -77,7 +79,7 @@ def paint_surface(w: QWidget, role: str) -> None:
         sh.setColorAt(0.0, QColor(0, 0, 0, 46))
         sh.setColorAt(1.0, QColor(0, 0, 0, 0))
         p.fillRect(QRectF(body.left(), body.top(), 12, body.height()), sh)
-    else:
+    elif role == "title":
         # 标题栏底部一道淡影：它下面就是画面，平切会显得两层贴纸。
         sh = QLinearGradient(0, body.bottom() - 6, 0, body.bottom())
         sh.setColorAt(0.0, QColor(0, 0, 0, 0))

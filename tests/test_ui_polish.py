@@ -403,8 +403,8 @@ def theme_measure() -> dict:
 
 def judge_theme(d: dict) -> list[str]:
     bad: list[str] = []
-    if not _same(d["normal"], d["want_normal"]):
-        bad.append(f"常态底 {d['normal']} ≠ {d['want_normal']}")
+    if not _same(d["normal"], d["want_normal"], tol=8):
+        bad.append(f"常态底 {d['normal']} ≠ {d['want_normal']}（玻璃高光渐变）")
     if _same(d["want_pressed"], d["want_normal"]):
         bad.append("按下色与常态同值（令牌没派生出来）")
     if not _same(d["pressed"], d["want_pressed"]):
