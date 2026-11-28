@@ -5,7 +5,7 @@
     invalid parameter，`loadfile … replace` 之后 `options/hwdec` 仍是启动那次的值，
     也就是说换片不会重解析。不写明，用户改完看不到任何变化就会以为"设置没存住"。
   - "下次载入生效"是另一类：值要等 `open_files` 拼命令时才用到（断点续播）。
-  - 只有"立即生效"的项才当场把界面/内核改到位（主题色、侧栏宽度下限、截图含字幕）。
+  - 只有"立即生效"的项才当场把界面/内核改到位（选择色、侧栏宽度下限、截图含字幕）。
 
 可选值一律从事实表里取（`engine/perf.py` 与 `ui/theme.ACCENTS`），这里不抄第二份清单：
 写死一份"看起来对"的档位列表，正是设置页最典型的失效方式——内核换了版本、界面还在
@@ -63,7 +63,8 @@ ITEMS: tuple[Item, ...] = (
     Item("screenshot_include_sub", "截图含字幕", "bool", EFFECT_NOW),
     Item("screenshot_dir", "截图目录", "dir", EFFECT_RESTART,
          hint="这个目录作为启动参数交给内核，改完要重启才换"),
-    Item("theme_accent", "主题色", "choice", EFFECT_NOW, "theme_accent"),
+    Item("theme_accent", "选择色", "choice", EFFECT_NOW, "theme_accent",
+         hint="仅用于文本选中；Aurora 主操作与状态色固定"),
     Item("sidebar_width", "侧栏宽度下限", "int", EFFECT_NOW,
          hint="这一栏排不开时会自动加宽（最多加到 520），所以你设的是下限而不是定值"),
     Item("float_controls_in_fs", "全屏控制条浮在画面上", "bool", EFFECT_NOW,
@@ -255,6 +256,8 @@ class SettingsDialog(AppDialog):
         if it.kind == "choice":
             cb = QComboBox(parent)
             cb.setAccessibleName(it.label)
+            if it.hint:
+                cb.setToolTip(it.hint)
             for value, text in it.options():
                 cb.addItem(text, value)
             self._widgets[it.cfg] = cb
@@ -375,7 +378,7 @@ class SettingsDialog(AppDialog):
     def reload_from_cfg(self) -> None:
         """按当前配置重画一遍（主窗口复用同一个对话框实例时调用）。
 
-        为什么需要它而不是每次开新的：设置页可能一边改一边看效果（主题色、侧栏宽度），
+        为什么需要它而不是每次开新的：设置页可能一边改一边看效果（选择色、侧栏宽度），
         对话框留着才连贯；留着就要在每次 show 前把值同步回来，否则屏幕上是上一轮的
         控件状态、磁盘上是这一轮的配置，点"保存"会把旧值写回去。
         """

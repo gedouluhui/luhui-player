@@ -56,7 +56,7 @@ PRIMARY_FILL_HOVER = "#0A72E8"
 PRIMARY_FILL_DOWN = "#0056BD"
 PRIMARY_INK = "#FFFFFF"
 
-# 主题色的可选值：设置页从这一份取，别在 UI 里另抄一遍色号。
+# 选择色的可选值：设置页从这一份取，别在 UI 里另抄一遍色号。
 # 六支只派生文本选择等用户选择面；Aurora 信号与主操作不随这些身份色改变。
 ACCENTS: tuple[tuple[str, str], ...] = (
     ("#8BC9A3", "芦荟"),
@@ -90,7 +90,7 @@ def is_accent(color: str) -> bool:
     c = normalize_accent(color)
     return any(str(c).upper() == v.upper() for v, _ in ACCENTS) and QColor(c).isValid()
 
-# 用户主色只派生选择面；Aurora 信号 token 固定，六档用户色不能把时间轴带离主操作色系。
+# 用户选择色只派生选择面；Aurora 信号 token 固定，六档用户色不能把时间轴带离主操作色系。
 ACCENT = ACCENT_DEFAULT          # 用户选择色：文本选中等选择面
 ACCENT_FILL = "#4E705B"          # 用户色当**底色**铺白字用
 ACCENT_FILL_HOVER = "#567B64"
@@ -103,7 +103,9 @@ SLIDER_FILL = "#3F5F7D"          # Aurora 同色相，对轨道 3.32:1，亮度�
 SLIDER_HANDLE_COLOR = "#343B46"
 SLIDER_HANDLE_HOVER = "#272E37"
 SLIDER_HANDLE_DOWN = "#56616E"
+SLIDER_HANDLE_RIM = "#F8FAFC"     # 浅色中性收边：对已填充轨道 6.38:1，不参与焦点表达
 SWITCH_FILL = "#858D96"          # 中性玻璃轨道：白把手对其 3.36:1，不铺 Aurora 蓝
+SWITCH_FILL_FOCUS = "#7B848D"    # 已勾选焦点只加深中性轨；白把手对其 3.80:1
 PROGRESS_FILL = "#7A8592"        # 导出进度用冷灰，不冒充品牌状态
 
 # 玻璃材质：不依赖真正的窗口透明合成，避免 mpv 原生子窗口黑屏。
@@ -124,6 +126,7 @@ RADIUS = {"window": 20, "panel": 20, "card": 14, "chip": 10, "pill": 999}
 # 滑轨尺寸：稍厚的槽与更清楚的把手更像原生系统控件。
 GROOVE_H = 4
 SLIDER_HANDLE = 16
+SLIDER_HANDLE_RIM_WIDTH = 2
 
 # 布尔项的开关（轨道的宽高 + 描边）。轨道尺寸必须和 packaging/make_ui_assets.py 里
 # 画把手用的 SW_W/SW_H 同一对数：那两张 PNG 是"整条轨道内容区"的画布，Qt 把 image 缩放
@@ -421,6 +424,9 @@ def qss() -> str:
     primary_down = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, "
                     f"stop:0 {PRIMARY_FILL_DOWN}, stop:0.55 {PRIMARY_FILL_DOWN}, "
                     f"stop:1 {QColor(PRIMARY_FILL_DOWN).darker(105).name()})")
+    primary_focus = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, "
+                     f"stop:0 {PRIMARY_FILL_HOVER}, stop:0.55 {PRIMARY_FILL}, "
+                     f"stop:1 {PRIMARY_FILL_DOWN})")
     return f"""
 * {{ outline: none; font-family: {FONT_UI}; }}
 QWidget {{ color: {TEXT}; font-size: 13px; background: transparent; }}
@@ -523,6 +529,7 @@ QListWidget, QListView {{ background: transparent; border: none; color: {TEXT}; 
 #BigPlay {{ background: {primary}; border: none; border-radius: {M.big_play // 2}px;
            color: {PRIMARY_INK}; }}
 #BigPlay:hover {{ background: {primary_hover}; }}
+#BigPlay:focus {{ background: {primary_focus}; }}
 #BigPlay:pressed {{ background: {primary_down}; }}
 #BigPlay:disabled {{ background: {BG_HOVER}; color: {TEXT_FAINT}; }}
 /* 数值读数：半透明玻璃胶囊，不排成一列亮白方块。 */
@@ -582,6 +589,7 @@ QPushButton#Ghost:pressed {{ background: {BG_ACTIVE}; color: {TEXT}; }}
 QPushButton#Primary {{ background: {primary}; border: 1px solid {PRIMARY_FILL};
                        color: {PRIMARY_INK}; font-weight: 600; }}
 QPushButton#Primary:hover {{ background: {primary_hover}; border-color: {PRIMARY_FILL_HOVER}; }}
+QPushButton#Primary:focus {{ background: {primary_focus}; }}
 QPushButton#Primary:pressed {{ background: {primary_down}; border-color: {PRIMARY_FILL_DOWN}; }}
 /* 主按钮的禁用档必须点名 id：`QPushButton:disabled` 的特异度低于 `#Primary`。 */
 QPushButton#Primary:disabled {{ background: {BG_HOVER}; border-color: {BORDER}; color: {TEXT_FAINT}; }}
@@ -602,7 +610,7 @@ QCheckBox::indicator:checked {{ background: {SWITCH_FILL}; border: {SWITCH_BORDE
                                {sw_on} }}
 QCheckBox::indicator:hover {{ border-color: rgba(32, 37, 44, 42); }}
 QCheckBox:focus::indicator {{ background: rgba(255, 255, 255, 210); }}
-QCheckBox:focus::indicator:checked {{ background: {SWITCH_FILL}; }}
+QCheckBox::indicator:checked:focus {{ background: {SWITCH_FILL_FOCUS}; }}
 QCheckBox::indicator:checked:hover {{ border-color: rgba(32, 37, 44, 54); }}
 QPushButton:disabled, QCheckBox:disabled, QRadioButton:disabled {{ color: {TEXT_FAINT}; }}
 /* 禁用态不该是一块更亮的实心片：那会让「改键」「取消」这些不能点的按钮
@@ -631,14 +639,17 @@ QProgressBar::chunk {{ background: {PROGRESS_FILL}; border-radius: 2px; }}
 QSlider::groove:horizontal {{ height: {GROOVE_H}px; background: {BORDER}; border-radius: {GROOVE_H // 2}px; }}
 QSlider::sub-page:horizontal {{ background: {SLIDER_FILL}; border-radius: {GROOVE_H // 2}px; }}
 QSlider::handle:horizontal {{
-    width: {SLIDER_HANDLE}px; height: {SLIDER_HANDLE}px;
+    width: {SLIDER_HANDLE - 2 * SLIDER_HANDLE_RIM_WIDTH}px;
+    height: {SLIDER_HANDLE - 2 * SLIDER_HANDLE_RIM_WIDTH}px;
     margin: -{(SLIDER_HANDLE - GROOVE_H) // 2}px 0; border-radius: {SLIDER_HANDLE // 2}px;
+    border: {SLIDER_HANDLE_RIM_WIDTH}px solid {SLIDER_HANDLE_RIM};
     background: {SLIDER_HANDLE_COLOR};
 }}
 QSlider::handle:horizontal:hover {{ background: {SLIDER_HANDLE_HOVER}; }}
 QSlider::handle:horizontal:pressed {{ background: {SLIDER_HANDLE_DOWN}; }}
 QSlider:focus::handle:horizontal {{
-    width: {SLIDER_HANDLE + 2}px; height: {SLIDER_HANDLE + 2}px;
+    width: {SLIDER_HANDLE + 2 - 2 * SLIDER_HANDLE_RIM_WIDTH}px;
+    height: {SLIDER_HANDLE + 2 - 2 * SLIDER_HANDLE_RIM_WIDTH}px;
     margin: -{(SLIDER_HANDLE + 2 - GROOVE_H) // 2}px 0; background: {SLIDER_HANDLE_HOVER};
 }}
 /* 双极滑轨：零点在中间，两侧不铺主色——值为 0 时半根彩色轨道会被读成"已经加了一半"。 */
