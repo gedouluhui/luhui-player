@@ -17,6 +17,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from contextlib import contextmanager
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
@@ -32,6 +33,7 @@ sys.path.insert(0, ROOT)
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
+from PyQt5.QtTest import QTest                                # noqa: E402
 from PyQt5.QtWidgets import QApplication                  # noqa: E402
 
 from app import config as cfgmod                         # noqa: E402
@@ -132,6 +134,13 @@ def run_legs() -> list[tuple[str, bool, str]]:
         ck("W1 构造期按规划器摆窗口（不是只在纯函数里对）",
            exp is not None and w.geometry().getRect() == tuple(exp[:4]),
            f"win={w.geometry().getRect()} plan={exp}")
+
+        deadline = time.monotonic() + 1.0
+        while w._start_rect is not None and time.monotonic() < deadline:
+            QTest.qWait(5)
+            APP.processEvents()
+        ck("W1b 启动几何收口已消费（避免 60ms 定时器抢写后续测试）",
+           w._start_rect is None, f"start_rect={w._start_rect}")
 
         w.setGeometry(123, 111, 1000, 640)
         APP.processEvents()

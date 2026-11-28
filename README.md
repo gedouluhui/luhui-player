@@ -13,7 +13,7 @@
 
 *A local video player for Windows: mpv does the decoding, a hand-drawn PyQt5 shell does the UI. No network, no DRM, no telemetry.*
 
-无边框浅色 Liquid Glass 界面、DWM 原生圆角与阴影、硬解 / HDR / 常见容器与编码、外挂字幕、逐帧步进、A-B 循环、
+无边框浅色 Aurora Liquid Glass 界面、DWM 原生圆角与阴影、硬解 / HDR / 常见容器与编码、外挂字幕、逐帧步进、A-B 循环、
 真实画面缩略图、媒体库、断点续播。只播放本地文件：不联网、不抓取片源、不碰 DRM。
 
 ![LuHui播放器：首屏 / 媒体库 / 调节面板](docs/images/demo.gif)
@@ -346,7 +346,7 @@ python -m app.doctor --falsify   :: 开发者用：喂已知坏数据，每条�
 3000 部片也只画视口里的那几十张，封面回来只重画对应一格。
 
 **界面**：无边框窗口（保留原生阴影、圆角、贴边快照）、侧栏六页（播放列表/媒体库/调节/画面/声音均衡/统计）、
-全屏、浮动控制条与 OSD 气泡、主题色可选（设置页改完立即生效）。
+全屏、浮动控制条与 OSD 气泡、选择色可选（仅用于文本选中；Aurora 主操作与状态色固定）。
 
 **快捷键**：`F1` 看一览，`Ctrl+K` 打开编辑页——改键、删键、加键、恢复默认、导出/导入成 JSON。
 默认键位见 `F1` 一览（`app/ui/keymap.py` 的出厂表，改过的以 `python -m app.doctor --keys` 的输出为准）。
