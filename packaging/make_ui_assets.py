@@ -36,7 +36,7 @@ KNOB_INSET = 2              # 把手边缘到轨道边缘的距离
 
 KNOB_TOP = "#FFFFFF"        # 纯白哑面：不随六档用户色变化
 KNOB_BOTTOM = "#F8FAFC"     # 下沿仅冷一档，中心仍保持近白
-KNOB_RIM = "#3B4450"        # 深石墨细收边：抗锯齿后仍在未开启浅轨上 ≥3:1
+KNOB_RIM = "#303844"        # 深石墨细收边：抗锯齿后仍在未开启浅轨上 ≥3:1
 
 
 def make_switch(path: str, on: bool) -> None:

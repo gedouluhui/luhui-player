@@ -1,9 +1,9 @@
-"""设计令牌与全局样式（浅色 Liquid Glass + 石墨 + 用户主色）。
+"""设计令牌与全局样式（黑色曜石玻璃 + 冷灰文字 + Aurora 信号色）。
 
-视觉目标是一块安静的 Native 媒体界面，而不是纯黑底上贴一排亮白控件：
+视觉目标是一块安静的 Native 媒体界面，让视频画面成为主体：
 
-  · 表面层用暖灰背景、半透明白色渐变、细发丝边和柔和阴影表达玻璃材质；
-  · 文字层用石墨深灰，主次清楚，不使用刺眼纯白，也不使用营销式衬线大字；
+  · 表面层用近黑石墨、低透明玻璃渐变、细噪点和弱蓝色边缘光表达材质；
+  · 文字层用冷白与冷灰，主次清楚，不使用刺眼纯白；
   · 信号层使用固定 Aurora 蓝：主操作、时间轴与音量同色相但不同亮度；
   · 键盘焦点不画环、不画边框，只轻微改变填充或把手尺寸。
 
@@ -26,21 +26,21 @@ from dataclasses import dataclass
 from PyQt5.QtGui import QColor, QFont, QFontDatabase, QPalette
 
 # ---- 表面 ----
-IS_LIGHT = True
-BG = "#E9ECEF"            # 暖灰底：不是纯白，也不是纯黑
-BG_DEEP = "#DDE2E8"       # 标题栏/控制条：略深的玻璃底
-BG_RAISE = "#F8F9FB"      # 抬起的面板（菜单、提示、空状态回执）
-BG_HOVER = "#DCE2E9"
-BG_ACTIVE = "#CBD3DD"
-BORDER = "#AEB8C4"
-BORDER_SOFT = "#D2D8DF"
-SIDEBAR_BG = "#EEF1F5"
+IS_LIGHT = False
+BG = "#07080A"            # 黑曜石底：与视频暗部同族，播放器不突出
+BG_DEEP = "#0B0C0F"       # 标题栏/控制条：再深一档
+BG_RAISE = "#111419"      # 抬起的面板（菜单、提示、空状态回执）
+BG_HOVER = "#181C22"
+BG_ACTIVE = "#222731"
+BORDER = "#303743"
+BORDER_SOFT = "#1D222A"
+SIDEBAR_BG = "#0C0E12"
 
 # ---- 文字 ----
-TEXT = "#20252C"          # 石墨：正文与标题
-TEXT_DIM = "#485260"      # 次要：读数、说明、未选中页签
+TEXT = "#E6E8EC"          # 冷白：正文与标题，不使用纯白
+TEXT_DIM = "#9AA3AF"      # 次要：读数、说明、未选中页签
 # 更弱：占位、禁用、拖拽提示；在选中底上也保持 4.5:1 以上。
-TEXT_FAINT = "#4F5B68"
+TEXT_FAINT = "#8A93A0"
 
 # ---- 信号 ----
 AURORA_ACCENT = "#0A84FF"         # Aurora 主蓝：玻璃色散与主操作色相基准
@@ -95,34 +95,40 @@ ACCENT = ACCENT_DEFAULT          # 用户选择色：文本选中等选择面
 ACCENT_FILL = "#4E705B"          # 用户色当**底色**铺白字用
 ACCENT_FILL_HOVER = "#567B64"
 ACCENT_FILL_DOWN = "#48694F"
-ACCENT_TEXT = "#075AAE"          # _fit_text(AURORA_ACCENT, BG_ACTIVE)：固定 Aurora 细线/文字，4.51:1
+ACCENT_TEXT = "#6AB8FF"          # 固定 Aurora 信号色：深色底上保持高对比
 
 # 参数控件不与主操作抢注意力：音量填充是压暗的蓝灰，把手/开关/导出进度保持中性层。
 # 双极滑轨仍覆盖为透明，只有普通/音量滑轨的已填充段使用这份 Aurora 蓝灰。
-SLIDER_FILL = "#3F5F7D"          # Aurora 同色相，对轨道 3.32:1，亮度明显低于主按钮
-SLIDER_HANDLE_COLOR = "#343B46"
-SLIDER_HANDLE_HOVER = "#272E37"
-SLIDER_HANDLE_DOWN = "#56616E"
-SWITCH_FILL = "#858D96"          # 中性玻璃轨道：白把手对其 3.36:1，不铺 Aurora 蓝
-SWITCH_FILL_FOCUS = "#7B848D"    # 已勾选焦点只加深中性轨；白把手对其 3.80:1
+SLIDER_FILL = "#728196"          # 同色相低明度蓝灰，对轨道 3.02:1
+SLIDER_HANDLE_COLOR = "#C9CFD8"
+SLIDER_HANDLE_HOVER = "#E1E5EA"
+SLIDER_HANDLE_DOWN = "#AEB5BF"
+SWITCH_FILL = "#3D4147"          # 深色中性玻璃轨道
+SWITCH_FILL_FOCUS = "#383C42"
 PROGRESS_FILL = "#7A8592"        # 导出进度用冷灰，不冒充品牌状态
 
 # 玻璃材质：不依赖真正的窗口透明合成，避免 mpv 原生子窗口黑屏。
-GLASS_TOP = "#FFFFFF"
-GLASS_BOTTOM = "#EDF1F5"
-GLASS_REFRACTION = "#DFE8F2"      # 冷灰蓝的“折射底”，与平面 BG_RAISE 拉开层次
-GLASS_SPECULAR = "#FFFDF7"        # 指针处的暖白高光核心
-GLASS_EDGE = "#FFFFFF"            # 1–2px 上边缘受光
-GLASS_HIGHLIGHT = "rgba(255, 255, 255, 210)"
-GLASS_BORDER = "rgba(255, 255, 255, 170)"
-GLASS_ENVIRONMENT_MIX = 0.38
-GLASS_FROST_BLUR = 4
-GLASS_REFRACTION_STRENGTH = 0.45
-GLASS_SPECULAR_ALPHA = 28
-HAIRLINE = "rgba(32, 37, 44, 16)"
-FOCUS_FILL = "rgba(255, 255, 255, 140)"
-SHADOW = "#1E293B"
-SHADOW_ALPHA = 38
+ENV_TOP = "#0B0D11"
+ENV_MID = "#161B22"
+ENV_BOTTOM = "#0A0C10"
+ENV_GLOW_BLUE = "#2F6F9F"
+ENV_GLOW_TEAL = "#1F5F5A"
+ENV_GLOW_VIOLET = "#4A4670"
+GLASS_TOP = "#171A20"
+GLASS_BOTTOM = "#0B0D11"
+GLASS_REFRACTION = "#12161C"      # 黑玻璃的折射底
+GLASS_SPECULAR = "#C9D8EA"        # 高光色，实际 alpha 很低
+GLASS_EDGE = "#AFC4DC"            # 弱蓝色上边缘受光
+GLASS_HIGHLIGHT = "rgba(255, 255, 255, 40)"
+GLASS_BORDER = "rgba(255, 255, 255, 20)"
+GLASS_ENVIRONMENT_MIX = 0.52
+GLASS_FROST_BLUR = 5
+GLASS_REFRACTION_STRENGTH = 0.35
+GLASS_SPECULAR_ALPHA = 16
+HAIRLINE = "rgba(255, 255, 255, 10)"
+FOCUS_FILL = "rgba(255, 255, 255, 18)"
+SHADOW = "#000000"
+SHADOW_ALPHA = 80
 
 RADIUS = {"window": 20, "panel": 20, "card": 14, "chip": 10, "pill": 999}
 
@@ -317,7 +323,7 @@ def _img_decl(path: str) -> str:
 
 
 def palette() -> QPalette:
-    """给 Qt 自己画的零碎准备一份浅色玻璃调色板。
+    """给 Qt 自己画的零碎准备一份深色调色板。
 
     为什么 QSS 之外还要这一份：下拉框与自旋框的箭头、焦点框、占位文字、列表选中高亮，
     走的是 **QPalette**，QSS 点不到它们。不覆盖就会出现"深色界面里混着浅色主题的零件"。
@@ -346,7 +352,7 @@ def palette() -> QPalette:
 
 
 def install(app, accent: str) -> None:
-    """装配层唯一该记的三步：随包字体、浅色调色板、主色样式表。"""
+    """装配层唯一该记的三步：随包字体、深色调色板、主色样式表。"""
     install_fonts()
     sheet = set_accent(str(accent))          # 先改令牌
     app.setPalette(palette())               # 再让调色板读到改过的 ACCENT_FILL
@@ -414,9 +420,9 @@ def qss() -> str:
     glass = (f"qlineargradient(x1:0, y1:0, x2:0, y2:1, "
              f"stop:0 {GLASS_TOP}, stop:1 {GLASS_BOTTOM})")
     shell = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, "
-             "stop:0 #F2F3F5, stop:1 #E2E6EB)")
+             "stop:0 #101319, stop:1 #07080A)")
     glass_soft = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, "
-                  "stop:0 rgba(255, 255, 255, 120), stop:1 rgba(255, 255, 255, 40))")
+                  "stop:0 rgba(255, 255, 255, 18), stop:1 rgba(255, 255, 255, 6))")
     primary = ("qlineargradient(x1:0, y1:0, x2:0, y2:1, "
                f"stop:0 {PRIMARY_FILL_HOVER}, stop:0.55 {PRIMARY_FILL_HOVER}, "
                f"stop:1 {PRIMARY_FILL})")
@@ -507,7 +513,7 @@ QDialog {{ background: {BG}; }}
 #TabBtn {{ background: transparent; border: none; border-radius: {RADIUS['chip']}px;
           color: {TEXT_FAINT}; font-size: 12px; font-weight: 500; padding: 9px 0px 8px; }}
 #TabBtn:hover {{ color: {TEXT}; background: {glass_soft}; }}
-#TabBtn:checked {{ color: {TEXT}; background: rgba(255, 255, 255, 170); }}
+#TabBtn:checked {{ color: {TEXT}; background: rgba(255, 255, 255, 22); }}
 #TabBtn:focus {{ background: {FOCUS_FILL}; color: {TEXT}; }}
 /* 列表与网格的条目底由自绘委托负责（播放列表行、媒体库卡片）。QSS 只清理默认的
    选中块/左边框，否则它会从圆角卡片边上戳出来。 */
@@ -524,7 +530,7 @@ QListWidget, QListView {{ background: transparent; border: none; color: {TEXT}; 
 #ToolBtn {{ background: transparent; border: none; border-radius: {RADIUS['chip']}px; color: {TEXT_DIM}; }}
 #ToolBtn:hover {{ background: {glass_soft}; color: {TEXT}; }}
 #ToolBtn:pressed {{ background: {BG_ACTIVE}; }}
-#ToolBtn:checked {{ background: rgba(255, 255, 255, 170); color: {TEXT}; }}
+#ToolBtn:checked {{ background: rgba(255, 255, 255, 22); color: {TEXT}; }}
 #ToolBtn:focus {{ background: {FOCUS_FILL}; color: {TEXT}; }}
 #ToolBtn:disabled {{ color: {TEXT_FAINT}; }}
 /* 主播放键：整条控制条唯一一块 Aurora 蓝玻璃实心。 */
@@ -535,38 +541,38 @@ QListWidget, QListView {{ background: transparent; border: none; color: {TEXT}; 
 #BigPlay:pressed {{ background: {primary_down}; }}
 #BigPlay:disabled {{ background: {BG_HOVER}; color: {TEXT_FAINT}; }}
 /* 数值读数：半透明玻璃胶囊，不排成一列亮白方块。 */
-#Chip {{ background: rgba(255, 255, 255, 150); border: 1px solid {HAIRLINE};
+#Chip {{ background: rgba(255, 255, 255, 18); border: 1px solid {HAIRLINE};
         border-radius: {RADIUS['chip']}px; color: {TEXT}; font-family: {FONT_MONO}; font-size: 12px;
         padding: 2px 8px; }}
 QScrollBar:vertical {{ background: transparent; width: 6px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: rgba(32, 37, 44, 38); border-radius: 3px; min-height: 28px; }}
-QScrollBar::handle:vertical:hover {{ background: rgba(32, 37, 44, 72); }}
+QScrollBar::handle:vertical {{ background: rgba(255, 255, 255, 32); border-radius: 3px; min-height: 28px; }}
+QScrollBar::handle:vertical:hover {{ background: rgba(255, 255, 255, 56); }}
 QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
 QScrollBar:horizontal {{ background: transparent; height: 6px; margin: 2px; }}
-QScrollBar::handle:horizontal {{ background: rgba(32, 37, 44, 38); border-radius: 3px; min-width: 28px; }}
-QScrollBar::handle:horizontal:hover {{ background: rgba(32, 37, 44, 72); }}
+QScrollBar::handle:horizontal {{ background: rgba(255, 255, 255, 32); border-radius: 3px; min-width: 28px; }}
+QScrollBar::handle:horizontal:hover {{ background: rgba(255, 255, 255, 56); }}
 QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical,
 QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: transparent; border: none; }}
 QLineEdit {{
-    background: rgba(255, 255, 255, 150); border: 1px solid {HAIRLINE}; border-radius: {RADIUS['chip']}px;
+    background: rgba(255, 255, 255, 18); border: 1px solid {HAIRLINE}; border-radius: {RADIUS['chip']}px;
     padding: 8px 12px; color: {TEXT}; selection-background-color: {ACCENT_FILL};
     selection-color: {WHITE};
 }}
-QLineEdit:hover {{ border-color: rgba(32, 37, 44, 28); background: rgba(255, 255, 255, 190); }}
-QLineEdit:focus {{ background: rgba(255, 255, 255, 220); }}
+QLineEdit:hover {{ border-color: rgba(255, 255, 255, 24); background: rgba(255, 255, 255, 18); }}
+QLineEdit:focus {{ background: rgba(255, 255, 255, 30); }}
 /* 媒体库/播放列表的搜索框是**胶囊**：它不是"填一个值"，是"在筛这一页"。 */
 #SearchField {{ border-radius: {RADIUS['pill']}px; padding: 7px 14px; }}
 /* 下拉：值本身是正文（TEXT），不是灰提示；右侧留出 26px 给那枚矢量小箭头。
    没有箭头时它看起来和只读文本框一模一样——"这里能点开"这件事不能只靠悬停才发现。 */
 QComboBox {{
-    background: rgba(255, 255, 255, 150); border: 1px solid {HAIRLINE}; border-radius: {RADIUS['chip']}px;
+    background: rgba(255, 255, 255, 18); border: 1px solid {HAIRLINE}; border-radius: {RADIUS['chip']}px;
     padding: 7px 26px 7px 11px; color: {TEXT}; font-size: 12px; min-height: 20px;
 }}
-QComboBox:hover {{ border-color: rgba(32, 37, 44, 28); background: rgba(255, 255, 255, 190); }}
-QComboBox:focus {{ background: rgba(255, 255, 255, 220); }}
+QComboBox:hover {{ border-color: rgba(255, 255, 255, 24); background: rgba(255, 255, 255, 18); }}
+QComboBox:focus {{ background: rgba(255, 255, 255, 30); }}
 /* 媒体库「最近播放」档会把排序锁上：它是过滤而不是排序，留着能点等于撒谎。
    颜色必须点名，否则 QSS 里那条 `color: TEXT` 会盖过 QPalette 的禁用色。 */
-QComboBox:disabled {{ color: {TEXT_FAINT}; background: rgba(255, 255, 255, 70);
+QComboBox:disabled {{ color: {TEXT_FAINT}; background: rgba(255, 255, 255, 8);
                      border-color: {HAIRLINE}; }}
 QComboBox::drop-down {{ border: none; width: 24px; }}
 QComboBox::down-arrow {{ {chevron_down} width: 12px; height: 12px; }}
@@ -577,16 +583,16 @@ QComboBox QAbstractItemView {{
 QComboBox QAbstractItemView::item {{
     min-height: 28px; padding: 2px 10px; border-radius: 6px;
 }}
-QComboBox QAbstractItemView::item:selected {{ background: rgba(255, 255, 255, 180); color: {TEXT}; }}
+QComboBox QAbstractItemView::item:selected {{ background: rgba(255, 255, 255, 18); color: {TEXT}; }}
 QPushButton {{
-    background: rgba(255, 255, 255, 110); border: 1px solid {HAIRLINE}; border-radius: {RADIUS['chip']}px;
+    background: rgba(255, 255, 255, 8); border: 1px solid {HAIRLINE}; border-radius: {RADIUS['chip']}px;
     padding: 9px 20px; color: {TEXT}; font-weight: 500;
 }}
-QPushButton:hover {{ background: rgba(255, 255, 255, 190); border-color: rgba(32, 37, 44, 26); }}
+QPushButton:hover {{ background: rgba(255, 255, 255, 18); border-color: rgba(255, 255, 255, 20); }}
 QPushButton:focus {{ background: {FOCUS_FILL}; }}
 QPushButton:pressed {{ background: {BG_ACTIVE}; }}
-QPushButton#Ghost {{ background: rgba(255, 255, 255, 70); border: 1px solid {HAIRLINE}; color: {TEXT_DIM}; }}
-QPushButton#Ghost:hover {{ background: rgba(255, 255, 255, 170); color: {TEXT}; }}
+QPushButton#Ghost {{ background: rgba(255, 255, 255, 8); border: 1px solid {HAIRLINE}; color: {TEXT_DIM}; }}
+QPushButton#Ghost:hover {{ background: rgba(255, 255, 255, 22); color: {TEXT}; }}
 QPushButton#Ghost:pressed {{ background: {BG_ACTIVE}; color: {TEXT}; }}
 QPushButton#Primary {{ background: {primary}; border: 1px solid {PRIMARY_FILL};
                        color: {PRIMARY_INK}; font-weight: 600; }}
@@ -597,35 +603,35 @@ QPushButton#Primary:pressed {{ background: {primary_down}; border-color: {PRIMAR
 QPushButton#Primary:disabled {{ background: {BG_HOVER}; border-color: {BORDER}; color: {TEXT_FAINT}; }}
 /* 页脚/页头的小命令：比正文按钮矮一档，仍保留描边，和"读数胶囊"不是同一种东西。 */
 QPushButton#PageAction {{
-    background: rgba(255, 255, 255, 90); border: 1px solid {HAIRLINE}; border-radius: {RADIUS['chip']}px;
+    background: rgba(255, 255, 255, 10); border: 1px solid {HAIRLINE}; border-radius: {RADIUS['chip']}px;
     padding: 5px 12px; color: {TEXT_DIM}; font-size: 12px; font-weight: 500;
 }}
-QPushButton#PageAction:hover {{ background: rgba(255, 255, 255, 180); border-color: rgba(32, 37, 44, 28); color: {TEXT}; }}
+QPushButton#PageAction:hover {{ background: rgba(255, 255, 255, 18); border-color: rgba(255, 255, 255, 24); color: {TEXT}; }}
 QPushButton#PageAction:pressed {{ background: {BG_ACTIVE}; }}
-QPushButton#PageAction:disabled {{ background: rgba(255, 255, 255, 50); border-color: {HAIRLINE}; color: {TEXT_FAINT}; }}
+QPushButton#PageAction:disabled {{ background: rgba(255, 255, 255, 6); border-color: {HAIRLINE}; color: {TEXT_FAINT}; }}
 QCheckBox, QRadioButton {{ spacing: 8px; color: {TEXT}; }}
 /* 布尔项是一颗开关，不是打勾的方框。两态各用一张 PNG（把手在左/在右）。 */
 QCheckBox::indicator {{ width: {SWITCH_W}px; height: {SWITCH_H}px;
                        border-radius: {SWITCH_H // 2}px; border: {SWITCH_BORDER}px solid {HAIRLINE};
                        background: {BG_HOVER}; {sw_off} }}
-QCheckBox::indicator:checked {{ background: {SWITCH_FILL}; border: {SWITCH_BORDER}px solid rgba(32, 37, 44, 24);
+QCheckBox::indicator:checked {{ background: {SWITCH_FILL}; border: {SWITCH_BORDER}px solid rgba(255, 255, 255, 18);
                                {sw_on} }}
-QCheckBox::indicator:hover {{ border-color: rgba(32, 37, 44, 42); }}
-QCheckBox:focus::indicator {{ background: rgba(255, 255, 255, 210); }}
+QCheckBox::indicator:hover {{ border-color: rgba(255, 255, 255, 32); }}
+QCheckBox:focus::indicator {{ background: rgba(255, 255, 255, 30); }}
 QCheckBox::indicator:checked:focus {{ background: {SWITCH_FILL_FOCUS}; }}
-QCheckBox::indicator:checked:hover {{ border-color: rgba(32, 37, 44, 54); }}
+QCheckBox::indicator:checked:hover {{ border-color: rgba(255, 255, 255, 40); }}
 QPushButton:disabled, QCheckBox:disabled, QRadioButton:disabled {{ color: {TEXT_FAINT}; }}
 /* 禁用态不该是一块更亮的实心片：那会让「改键」「取消」这些不能点的按钮
    比能点的描边按钮更抢眼。留一道极淡的边、底色全透，退到背景里。 */
-QPushButton:disabled {{ background: rgba(255, 255, 255, 50); border-color: {HAIRLINE}; }}
+QPushButton:disabled {{ background: rgba(255, 255, 255, 6); border-color: {HAIRLINE}; }}
 QCheckBox::indicator:disabled {{ background: {BG_RAISE}; border: {SWITCH_BORDER}px solid {BORDER_SOFT}; }}
 QSpinBox, QDoubleSpinBox {{
-    background: rgba(255, 255, 255, 150); border: 1px solid {HAIRLINE}; border-radius: {RADIUS['chip']}px;
+    background: rgba(255, 255, 255, 18); border: 1px solid {HAIRLINE}; border-radius: {RADIUS['chip']}px;
     padding: 5px 24px 5px 11px; color: {TEXT}; font-family: {FONT_MONO}; font-size: 12px;
     selection-background-color: {ACCENT_FILL};
 }}
-QSpinBox:hover, QDoubleSpinBox:hover {{ border-color: rgba(32, 37, 44, 28); background: rgba(255, 255, 255, 190); }}
-QSpinBox:focus, QDoubleSpinBox:focus {{ background: rgba(255, 255, 255, 220); }}
+QSpinBox:hover, QDoubleSpinBox:hover {{ border-color: rgba(255, 255, 255, 24); background: rgba(255, 255, 255, 18); }}
+QSpinBox:focus, QDoubleSpinBox:focus {{ background: rgba(255, 255, 255, 30); }}
 QSpinBox::up-button, QSpinBox::down-button,
 QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{
     subcontrol-origin: border; width: 20px; background: transparent; border: none;
@@ -661,14 +667,14 @@ QMenu {{ background: {glass}; border: 1px solid {HAIRLINE}; padding: 7px;
 /* 左内边距不能按"离菜单边"来读：Qt 还会先让出 14px 的勾选列，34px 叠上去
    会让字从 56px 处才开始，短菜单看着像被推到了右边。18px 落在勾选列之后 ~7px。 */
 QMenu::item {{ padding: 8px 30px 8px 18px; border-radius: 7px; color: {TEXT}; font-size: 13px; }}
-QMenu::item:selected {{ background: rgba(255, 255, 255, 180); }}
+QMenu::item:selected {{ background: rgba(255, 255, 255, 18); }}
 QMenu::item:checked {{ color: {ACCENT_TEXT}; }}
 QMenu::item:disabled {{ color: {TEXT_FAINT}; }}
 QMenu::separator {{ height: 1px; background: {BORDER_SOFT}; margin: 6px 8px; }}
 QMenu::indicator {{ width: 14px; height: 14px; left: 11px; }}
 QMenu::indicator:checked {{ {check} }}
 QMenu::right-arrow {{ {chevron_right} width: 12px; height: 12px; right: 11px; }}
-QGroupBox {{ border: 1px solid {HAIRLINE}; background: rgba(255, 255, 255, 90); border-radius: {RADIUS['panel']}px;
+QGroupBox {{ border: 1px solid {HAIRLINE}; background: rgba(255, 255, 255, 10); border-radius: {RADIUS['panel']}px;
             margin-top: 14px; padding-top: 8px; color: {TEXT_DIM}; font-weight: 600; }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 12px; padding: 0 4px; }}
 QTabBar::tab {{ background: transparent; padding: 8px 16px; color: {TEXT_DIM};

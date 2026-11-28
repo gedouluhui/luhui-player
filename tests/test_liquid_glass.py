@@ -114,6 +114,9 @@ class LiquidGlassTests(unittest.TestCase):
             "GLASS_REFRACTION",
             "GLASS_SPECULAR",
             "GLASS_EDGE",
+            "ENV_TOP",
+            "ENV_MID",
+            "ENV_BOTTOM",
             "AURORA_ACCENT",
             "AURORA_ACCENT_SOFT",
         ):
@@ -121,10 +124,12 @@ class LiquidGlassTests(unittest.TestCase):
             self.assertTrue(QColor(getattr(theme, token)).isValid(), f"{token} 不是有效颜色")
         for token in ("GLASS_REFRACTION", "GLASS_SPECULAR", "GLASS_EDGE"):
             self.assertNotEqual(getattr(theme, token).lower(), theme.BG_RAISE.lower())
-        self.assertEqual(0.38, theme.GLASS_ENVIRONMENT_MIX)
-        self.assertEqual(4, theme.GLASS_FROST_BLUR)
-        self.assertEqual(0.45, theme.GLASS_REFRACTION_STRENGTH)
-        self.assertEqual(28, theme.GLASS_SPECULAR_ALPHA)
+        self.assertEqual(0.52, theme.GLASS_ENVIRONMENT_MIX)
+        self.assertEqual(5, theme.GLASS_FROST_BLUR)
+        self.assertEqual(0.35, theme.GLASS_REFRACTION_STRENGTH)
+        self.assertEqual(16, theme.GLASS_SPECULAR_ALPHA)
+        for token in ("ENV_TOP", "ENV_MID", "ENV_BOTTOM", "GLASS_TOP", "GLASS_BOTTOM"):
+            self.assertLess(QColor(getattr(theme, token)).lightness(), 70, f"{token} 应为深色材质")
 
     def test_aurora_tokens_match_exact_brand_contract(self):
         self.assertEqual(theme.AURORA_ACCENT, "#0A84FF")
@@ -149,9 +154,9 @@ class LiquidGlassTests(unittest.TestCase):
         luminance = [(color.red() + color.green() + color.blue()) / 3 for color in points]
         mean = sum(luminance) / len(luminance)
         deviation = (sum((value - mean) ** 2 for value in luminance) / len(luminance)) ** 0.5
-        self.assertLess(white_fraction, 0.15, "磨砂玻璃不能是大面积纯白高光")
-        self.assertGreater(mean_saturation, 6.0, "玻璃内部应保留环境色相")
-        self.assertGreater(deviation, 4.0, "磨砂玻璃仍应有柔和层次")
+        self.assertLess(white_fraction, 0.05, "黑玻璃不能出现大面积纯白高光")
+        self.assertGreater(mean_saturation, 3.0, "黑玻璃内部应保留极弱环境色相")
+        self.assertGreater(deviation, 3.0, "黑玻璃仍应有柔和层次")
 
     def test_each_edge_has_local_blue_dispersion(self):
         widget = self.make_widget()

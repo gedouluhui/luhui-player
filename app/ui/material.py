@@ -1,4 +1,4 @@
-"""标题栏、侧栏与控制条的浅色玻璃材质：多层渐变 + 细噪点 + 受光边 + 柔和阴影。
+"""标题栏、侧栏与控制条的黑色曜石玻璃：低频环境折射 + 细噪点 + 弱受光边 + 柔和阴影。
 
 为什么是自绘而不是真正的 DWM Mica/Acrylic：那两条路都要求顶层窗口
 `WA_TranslucentBackground`（整窗逐像素透明）。而 mpv 是用 `--wid` 挂进来的**原生子窗口**，
@@ -101,16 +101,16 @@ def _environment_pixmap(w: int, h: int) -> QPixmap:
     p = QPainter(img)
     p.setRenderHint(QPainter.Antialiasing, True)
     base = QLinearGradient(0, 0, w, h)
-    base.setColorAt(0.0, QColor("#EAF0F7"))
-    base.setColorAt(0.50, QColor("#C9D7E7"))
-    base.setColorAt(1.0, QColor("#B3C4D8"))
+    base.setColorAt(0.0, QColor(theme.ENV_TOP))
+    base.setColorAt(0.50, QColor(theme.ENV_MID))
+    base.setColorAt(1.0, QColor(theme.ENV_BOTTOM))
     p.fillRect(img.rect(), base)
 
     for cx, cy, radius, color, alpha in (
-        (w * 0.10, h * 0.16, max(w, h) * 0.42, "#67C9FA", 54),
-        (w * 0.74, h * 0.10, max(w, h) * 0.38, "#97A6FF", 46),
-        (w * 0.58, h * 0.86, max(w, h) * 0.44, "#62DCCF", 40),
-        (w * 0.96, h * 0.70, max(w, h) * 0.30, "#F5F8FF", 62),
+        (w * 0.10, h * 0.16, max(w, h) * 0.42, theme.ENV_GLOW_BLUE, 22),
+        (w * 0.74, h * 0.10, max(w, h) * 0.38, theme.ENV_GLOW_VIOLET, 18),
+        (w * 0.58, h * 0.86, max(w, h) * 0.44, theme.ENV_GLOW_TEAL, 16),
+        (w * 0.96, h * 0.70, max(w, h) * 0.30, theme.GLASS_EDGE, 20),
     ):
         glow = QRadialGradient(cx, cy, max(1, radius))
         c = QColor(color)
@@ -120,10 +120,10 @@ def _environment_pixmap(w: int, h: int) -> QPixmap:
         p.fillRect(img.rect(), glow)
 
     for i, (color, width, alpha) in enumerate((
-        ("#82D8FF", 86, 0.10),
-        ("#9FAEFF", 68, 0.08),
-        ("#77E4D6", 52, 0.07),
-        ("#FFFFFF", 22, 0.16),
+        ("#82D8FF", 86, 0.04),
+        ("#9FAEFF", 68, 0.03),
+        ("#77E4D6", 52, 0.03),
+        ("#FFFFFF", 22, 0.06),
     )):
         path = QPainterPath()
         path.moveTo(-w * 0.16, h * (0.28 + i * 0.08))
@@ -189,8 +189,8 @@ def _glass_pixmap(w: int, h: int, role: str) -> QPixmap:
     p.fillRect(img.rect(), tint)
 
     vertical = QLinearGradient(0, 0, 0, h)
-    vertical.setColorAt(0.0, QColor(255, 255, 255, 30))
-    vertical.setColorAt(0.46, QColor(255, 255, 255, 10))
+    vertical.setColorAt(0.0, QColor(255, 255, 255, 10))
+    vertical.setColorAt(0.46, QColor(255, 255, 255, 4))
     shadow = QColor(theme.SHADOW)
     shadow.setAlpha(theme.SHADOW_ALPHA)
     vertical.setColorAt(1.0, shadow)
@@ -224,7 +224,7 @@ def _glass_pixmap(w: int, h: int, role: str) -> QPixmap:
     bottom_shadow.setColorAt(0.0, _alpha(theme.SHADOW, 0))
     bottom_shadow.setColorAt(1.0, _alpha(theme.SHADOW, theme.SHADOW_ALPHA))
     p.fillRect(QRectF(0, h - inner, w, inner), bottom_shadow)
-    p.fillRect(QRectF(0, 0, w, 1), QColor(255, 255, 255, 92))
+    p.fillRect(QRectF(0, 0, w, 1), _alpha(theme.GLASS_EDGE, 36))
     p.end()
 
     pixmap = QPixmap.fromImage(img)
@@ -361,7 +361,7 @@ def paint_card(w: QWidget, pointer: tuple[float, float] | None = None) -> None:
     p.drawPixmap(body.topLeft(), _glass_pixmap(body.width(), body.height(), "card"))
     _paint_specular(p, body, pointer)
     p.setClipping(False)
-    p.setPen(QPen(QColor(255, 255, 255, 120), 1))
+    p.setPen(QPen(_alpha(theme.GLASS_EDGE, 40), 1))
     p.drawPath(path)
     p.end()
 

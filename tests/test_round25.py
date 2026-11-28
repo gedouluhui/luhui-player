@@ -635,7 +635,7 @@ def t_aurora_action_volume_contract() -> tuple[bool, str]:
                 bad.append(f"用户色{label}带偏时间轴")
         for token in ("SLIDER_HANDLE_COLOR", "SLIDER_HANDLE_HOVER", "SLIDER_HANDLE_DOWN"):
             handle = QColor(getattr(theme, token))
-            if handle.saturation() > 80 or handle.lightness() >= 130:
+            if handle.saturation() > 80 or handle.lightness() <= 150:
                 bad.append(token)
         return not bad, "；".join(bad) if bad else "Aurora 色相/亮度/对比契约成立"
     finally:
