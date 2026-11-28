@@ -121,6 +121,10 @@ class LiquidGlassTests(unittest.TestCase):
             self.assertTrue(QColor(getattr(theme, token)).isValid(), f"{token} 不是有效颜色")
         for token in ("GLASS_REFRACTION", "GLASS_SPECULAR", "GLASS_EDGE"):
             self.assertNotEqual(getattr(theme, token).lower(), theme.BG_RAISE.lower())
+        self.assertEqual(0.38, theme.GLASS_ENVIRONMENT_MIX)
+        self.assertEqual(4, theme.GLASS_FROST_BLUR)
+        self.assertEqual(0.45, theme.GLASS_REFRACTION_STRENGTH)
+        self.assertEqual(28, theme.GLASS_SPECULAR_ALPHA)
 
     def test_aurora_tokens_match_exact_brand_contract(self):
         self.assertEqual(theme.AURORA_ACCENT, "#0A84FF")
@@ -134,13 +138,20 @@ class LiquidGlassTests(unittest.TestCase):
     def test_glass_surface_has_layered_color_and_edge_light(self):
         widget = self.make_widget()
         image = self.render(widget, "side", (0.72, 0.28))
-        colors = {
-            image.pixelColor(x, y).name()
-            for y in range(0, image.height(), 3)
-            for x in range(0, image.width(), 3)
-        }
+        points = [image.pixelColor(x, y)
+                  for y in range(20, image.height() - 20, 4)
+                  for x in range(20, image.width() - 20, 4)]
+        colors = {color.name() for color in points}
         self.assertGreater(len(colors), 40)
-        self.assertIn(theme.GLASS_SPECULAR.lower(), colors)
+        white_fraction = sum(1 for color in points
+                             if min(color.red(), color.green(), color.blue()) >= 245) / len(points)
+        mean_saturation = sum(color.saturation() for color in points) / len(points)
+        luminance = [(color.red() + color.green() + color.blue()) / 3 for color in points]
+        mean = sum(luminance) / len(luminance)
+        deviation = (sum((value - mean) ** 2 for value in luminance) / len(luminance)) ** 0.5
+        self.assertLess(white_fraction, 0.15, "磨砂玻璃不能是大面积纯白高光")
+        self.assertGreater(mean_saturation, 6.0, "玻璃内部应保留环境色相")
+        self.assertGreater(deviation, 4.0, "磨砂玻璃仍应有柔和层次")
 
     def test_each_edge_has_local_blue_dispersion(self):
         widget = self.make_widget()
@@ -162,9 +173,9 @@ class LiquidGlassTests(unittest.TestCase):
             with self.subTest(edge=edge):
                 near_excess = blue_excess(*near)
                 inner_excess = blue_excess(*inner)
-                self.assertGreater(near_excess, 20, f"{edge} 近缘不是蓝色色散")
+                self.assertGreater(near_excess, 8, f"{edge} 近缘不是柔和蓝色色散")
                 self.assertGreaterEqual(
-                    near_excess - inner_excess, 8,
+                    near_excess - inner_excess, 3,
                     f"{edge} 近缘缺少局部蓝色色散：{near_excess} vs {inner_excess}",
                 )
 

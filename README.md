@@ -13,7 +13,7 @@
 
 *A local video player for Windows: mpv does the decoding, a hand-drawn PyQt5 shell does the UI. No network, no DRM, no telemetry.*
 
-无边框浅色 Aurora Liquid Glass 界面、DWM 原生圆角与阴影、硬解 / HDR / 常见容器与编码、外挂字幕、逐帧步进、A-B 循环、
+无边框浅色柔焦 Aurora Liquid Glass 界面、DWM 原生圆角与阴影、硬解 / HDR / 常见容器与编码、外挂字幕、逐帧步进、A-B 循环、
 真实画面缩略图、媒体库、断点续播。只播放本地文件：不联网、不抓取片源、不碰 DRM。
 
 ![LuHui播放器：首屏 / 媒体库 / 调节面板](docs/images/demo.gif)

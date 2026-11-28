@@ -19,10 +19,10 @@ No Electron, no web view, no network, no DRM, no telemetry.
 
 - **The engine is mpv.** Decoding, hardware acceleration, colour management and rendering are mpv's job;
   the shell only handles interaction and visuals. No reimplementation of codecs, no broken HDR.
-- **The UI is drawn, not skinned.** A light Aurora Liquid Glass shell with pointer-following specular light,
-  blue edge dispersion, frameless window, native DWM rounded corners and shadow, six sidebar pages, painted at
-  physical pixels from 125% to 300% scaling (PerMonitorV2 manifest + fractional PassThrough; the embedded mpv
-  child window is re-fitted on `WM_DPICHANGED`).
+- **The UI is drawn, not skinned.** A soft frosted Aurora Liquid Glass shell with restrained environment refraction,
+  pointer-following specular light, blue edge caustics, frameless window, native DWM rounded corners and shadow,
+  six sidebar pages, painted at physical pixels from 125% to 300% scaling (PerMonitorV2 manifest + fractional
+  PassThrough; the embedded mpv child window is re-fitted on `WM_DPICHANGED`).
 - **A timeline that shows the film.** Hovering shows real frame thumbnails with a time bubble; chapter
   markers, buffered range and A-B loop are visible.
 - **The window stays on screen.** First launch is centred with the whole window (title bar included)

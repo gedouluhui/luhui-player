@@ -157,45 +157,40 @@ class VisualHierarchyTests(unittest.TestCase):
         self.assertGreaterEqual(theme.contrast(theme.SLIDER_FILL, theme.BORDER), 3.0)
         self.assertEqual(theme.BORDER.lower(), track)
 
-    def test_volume_handle_rim_contrasts_with_filled_track_in_all_states(self):
-        for state, token in (("normal", "SLIDER_HANDLE_COLOR"),
-                             ("hover", "SLIDER_HANDLE_HOVER"),
-                             ("pressed", "SLIDER_HANDLE_DOWN")):
-            with self.subTest(state=state):
-                slider = QSlider(Qt.Horizontal)
-                slider.setRange(0, 100)
-                slider.setValue(50)
-                slider.setFixedSize(200, 20)
-                slider.setAttribute(Qt.WA_DontShowOnScreen, True)
-                slider.show()
-                self.app.processEvents()
-                try:
-                    if state == "hover":
-                        slider.setAttribute(Qt.WA_UnderMouse, True)
-                        local, previous = QPointF(100, 10), QPointF(99, 10)
-                        QApplication.sendEvent(slider, QHoverEvent(
-                            QEvent.HoverMove, local, previous, Qt.NoModifier))
-                        self.app.processEvents()
-                        self.assertTrue(slider.underMouse())
-                    elif state == "pressed":
-                        QTest.mousePress(slider, Qt.LeftButton, pos=QPoint(100, 10))
-                        self.app.processEvents()
-                        self.assertTrue(slider.isSliderDown())
-                    slider.repaint()
-                    image = slider.grab().toImage()
-                    filled = image.pixelColor(91, 10)
-                    rim = image.pixelColor(92, 10)
-                    core = image.pixelColor(100, 10)
-                    self.assertEqual(theme.SLIDER_FILL.lower(), filled.name())
-                    self.assertEqual(getattr(theme, token).lower(), core.name())
-                    self.assertGreaterEqual(theme.contrast(rim.name(), filled.name()), 3.0,
-                                            f"{state} 把手边界对填充段不足 3:1")
-                    self.assertGreater(rim.lightness(), 180, "收边应为浅色中性材质")
-                    self.assertLess(rim.saturation(), 40, "收边不应抢 Aurora 信号")
-                finally:
-                    if slider.isSliderDown():
-                        QTest.mouseRelease(slider, Qt.LeftButton, pos=QPoint(100, 10))
-                    slider.close()
+    def test_volume_slider_has_no_box_or_rim(self):
+        self.assertFalse(hasattr(theme, "SLIDER_HANDLE_RIM"), "音量把手不应再有描边令牌")
+        host = QWidget()
+        host.setObjectName("VolumeHost")
+        host.setStyleSheet(f"#VolumeHost {{ background: {theme.BG}; }}")
+        host.setFixedSize(240, 60)
+        host.setAttribute(Qt.WA_DontShowOnScreen, True)
+        slider = QSlider(Qt.Horizontal)
+        slider.setParent(host)
+        slider.setRange(0, 200)
+        slider.setValue(116)
+        slider.setFixedSize(200, 20)
+        slider.move(20, 20)
+        host.show()
+        self.app.processEvents()
+        try:
+            self.app.setActiveWindow(host)
+            host.activateWindow()
+            slider.setFocus()
+            self.app.processEvents()
+            self.assertTrue(slider.hasFocus())
+            host.repaint()
+            image = host.grab().toImage()
+            background = image.pixelColor(0, 0).name()
+            self.assertEqual(theme.BG.lower(), background)
+            self.assertEqual(background, image.pixelColor(21, 22).name(),
+                             "滑轨左侧不应出现深色底板")
+            self.assertEqual(background, image.pixelColor(218, 22).name(),
+                             "滑轨右侧不应出现深色底板")
+            colors = self._colors(image)
+            self.assertIn(theme.SLIDER_HANDLE_COLOR.lower(), colors)
+            self.assertIn(theme.SLIDER_FILL.lower(), colors)
+        finally:
+            host.close()
 
     def test_checked_switch_track_is_neutral_with_white_knob(self):
         self.assertTrue(hasattr(theme, "SWITCH_FILL"), "缺少中性开关轨道令牌")

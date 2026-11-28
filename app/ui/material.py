@@ -81,6 +81,179 @@ def _texture_tile() -> QPixmap:
     return _TEXTURE
 
 
+_ENVIRONMENT_CACHE: dict[tuple[int, int], QPixmap] = {}
+_GLASS_CACHE: dict[tuple[int, int, str], QPixmap] = {}
+
+
+def _remember(cache: dict, key, value, limit: int = 8):
+    cache[key] = value
+    if len(cache) > limit:
+        cache.pop(next(iter(cache)))
+
+
+def _environment_pixmap(w: int, h: int) -> QPixmap:
+    """玻璃背后的可见环境：低饱和极光带，让折射有真实内容可扭曲。"""
+    key = (max(1, w), max(1, h))
+    if key in _ENVIRONMENT_CACHE:
+        return _ENVIRONMENT_CACHE[key]
+    w, h = key
+    img = QImage(w, h, QImage.Format_ARGB32)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing, True)
+    base = QLinearGradient(0, 0, w, h)
+    base.setColorAt(0.0, QColor("#EAF0F7"))
+    base.setColorAt(0.50, QColor("#C9D7E7"))
+    base.setColorAt(1.0, QColor("#B3C4D8"))
+    p.fillRect(img.rect(), base)
+
+    for cx, cy, radius, color, alpha in (
+        (w * 0.10, h * 0.16, max(w, h) * 0.42, "#67C9FA", 54),
+        (w * 0.74, h * 0.10, max(w, h) * 0.38, "#97A6FF", 46),
+        (w * 0.58, h * 0.86, max(w, h) * 0.44, "#62DCCF", 40),
+        (w * 0.96, h * 0.70, max(w, h) * 0.30, "#F5F8FF", 62),
+    ):
+        glow = QRadialGradient(cx, cy, max(1, radius))
+        c = QColor(color)
+        c.setAlpha(alpha)
+        glow.setColorAt(0.0, c)
+        glow.setColorAt(1.0, QColor(0, 0, 0, 0))
+        p.fillRect(img.rect(), glow)
+
+    for i, (color, width, alpha) in enumerate((
+        ("#82D8FF", 86, 0.10),
+        ("#9FAEFF", 68, 0.08),
+        ("#77E4D6", 52, 0.07),
+        ("#FFFFFF", 22, 0.16),
+    )):
+        path = QPainterPath()
+        path.moveTo(-w * 0.16, h * (0.28 + i * 0.08))
+        path.cubicTo(w * 0.18, h * (0.02 + i * 0.05),
+                     w * 0.60, h * (0.76 - i * 0.04),
+                     w * 1.16, h * (0.30 + i * 0.05))
+        for expand, opacity in ((14, 0.08), (7, 0.12), (0, 0.24)):
+            pen = QPen(QColor(color), max(1, width + expand * 2))
+            c = QColor(color)
+            c.setAlphaF(alpha * opacity)
+            pen.setColor(c)
+            p.setPen(pen)
+            p.setBrush(Qt.NoBrush)
+            p.drawPath(path)
+
+    p.drawTiledPixmap(img.rect(), _noise_tile())
+    p.end()
+    pixmap = QPixmap.fromImage(img)
+    _remember(_ENVIRONMENT_CACHE, key, pixmap)
+    return pixmap
+
+
+def _soften(img: QImage, factor: int) -> QImage:
+    factor = max(2, int(factor))
+    small = img.scaled(max(1, img.width() // factor), max(1, img.height() // factor),
+                       Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    return small.scaled(img.size(), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+
+
+def _warped_environment(w: int, h: int) -> QImage:
+    """低成本静态折射：半分辨率采样、正弦位移，再柔焦放大。"""
+    source = _soften(_environment_pixmap(w, h).toImage(), theme.GLASS_FROST_BLUR * 2)
+    small = source.scaled(max(1, w // 2), max(1, h // 2),
+                          Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    sw, sh = small.width(), small.height()
+    warped = QImage(sw, sh, QImage.Format_ARGB32)
+    strength = theme.GLASS_REFRACTION_STRENGTH
+    for y in range(sh):
+        for x in range(sw):
+            edge_distance = min(x, y, sw - 1 - x, sh - 1 - y)
+            edge = math.exp(-edge_distance / 8.0)
+            amplitude = strength * (0.8 + edge * 4.2)
+            dx = math.sin(y / 12.0 + 0.4) * amplitude + math.cos(x / 20.0) * amplitude * 0.32
+            dy = math.cos(x / 14.0 + 0.8) * amplitude * 0.58 + math.sin(y / 24.0) * amplitude * 0.18
+            sx = max(0, min(sw - 1, int(round(x + dx))))
+            sy = max(0, min(sh - 1, int(round(y + dy))))
+            warped.setPixel(x, y, small.pixel(sx, sy))
+    return warped.scaled(w, h, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+
+
+def _glass_pixmap(w: int, h: int, role: str) -> QPixmap:
+    """缓存静态磨砂玻璃；指针高光单独绘制，避免每帧重算像素。"""
+    key = (max(1, w), max(1, h), role)
+    if key in _GLASS_CACHE:
+        return _GLASS_CACHE[key]
+    w, h, _role = key
+    img = _warped_environment(w, h)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.Antialiasing, True)
+
+    tint = QColor(theme.GLASS_REFRACTION)
+    tint.setAlpha(int((1.0 - theme.GLASS_ENVIRONMENT_MIX) * 255))
+    p.fillRect(img.rect(), tint)
+
+    vertical = QLinearGradient(0, 0, 0, h)
+    vertical.setColorAt(0.0, QColor(255, 255, 255, 30))
+    vertical.setColorAt(0.46, QColor(255, 255, 255, 10))
+    shadow = QColor(theme.SHADOW)
+    shadow.setAlpha(theme.SHADOW_ALPHA)
+    vertical.setColorAt(1.0, shadow)
+    p.fillRect(img.rect(), vertical)
+    p.drawTiledPixmap(img.rect(), _texture_tile())
+
+    dispersion = 12.0
+    top = QLinearGradient(0, 0, 0, dispersion)
+    top.setColorAt(0.0, _alpha(theme.AURORA_ACCENT, 20))
+    top.setColorAt(1.0, _alpha(theme.AURORA_ACCENT, 0))
+    p.fillRect(QRectF(0, 0, w, dispersion), top)
+    left = QLinearGradient(0, 0, dispersion, 0)
+    left.setColorAt(0.0, _alpha(theme.AURORA_ACCENT, 16))
+    left.setColorAt(1.0, _alpha(theme.AURORA_ACCENT, 0))
+    p.fillRect(QRectF(0, 0, dispersion, h), left)
+    bottom = QLinearGradient(0, h, 0, h - dispersion)
+    bottom.setColorAt(0.0, _alpha(theme.AURORA_ACCENT_SOFT, 16))
+    bottom.setColorAt(1.0, _alpha(theme.AURORA_ACCENT_SOFT, 0))
+    p.fillRect(QRectF(0, h - dispersion, w, dispersion), bottom)
+    right = QLinearGradient(w, 0, w - dispersion, 0)
+    right.setColorAt(0.0, _alpha(theme.AURORA_ACCENT_SOFT, 14))
+    right.setColorAt(1.0, _alpha(theme.AURORA_ACCENT_SOFT, 0))
+    p.fillRect(QRectF(w - dispersion, 0, dispersion, h), right)
+
+    inner = 18.0
+    inner_shadow = QLinearGradient(0, 0, 0, inner)
+    inner_shadow.setColorAt(0.0, QColor(20, 32, 48, 16))
+    inner_shadow.setColorAt(1.0, QColor(20, 32, 48, 0))
+    p.fillRect(QRectF(0, 0, w, inner), inner_shadow)
+    bottom_shadow = QLinearGradient(0, h - inner, 0, h)
+    bottom_shadow.setColorAt(0.0, _alpha(theme.SHADOW, 0))
+    bottom_shadow.setColorAt(1.0, _alpha(theme.SHADOW, theme.SHADOW_ALPHA))
+    p.fillRect(QRectF(0, h - inner, w, inner), bottom_shadow)
+    p.fillRect(QRectF(0, 0, w, 1), QColor(255, 255, 255, 92))
+    p.end()
+
+    pixmap = QPixmap.fromImage(img)
+    _remember(_GLASS_CACHE, key, pixmap)
+    return pixmap
+
+
+def _paint_specular(p: QPainter, body: QRectF,
+                    pointer: tuple[float, float] | None) -> None:
+    """窄而斜的动态高光，不再用大面积白色光晕。"""
+    center = _pointer_point(pointer, body)
+    span = max(body.width(), body.height())
+    dx, dy = span * 0.34, span * 0.22
+    streak = QLinearGradient(center.x() - dx, center.y() - dy,
+                             center.x() + dx, center.y() + dy)
+    streak.setColorAt(0.0, QColor(255, 255, 255, 0))
+    streak.setColorAt(0.48, QColor(255, 255, 255, theme.GLASS_SPECULAR_ALPHA))
+    streak.setColorAt(0.56, QColor(255, 255, 255, theme.GLASS_SPECULAR_ALPHA // 2))
+    streak.setColorAt(1.0, QColor(255, 255, 255, 0))
+    p.fillRect(body, streak)
+
+
+def paint_environment(w: QWidget) -> None:
+    """把与玻璃内部一致的环境光画到根表面。"""
+    p = QPainter(w)
+    p.drawPixmap(w.rect(), _environment_pixmap(w.width(), w.height()))
+    p.end()
+
+
 def _alpha(color: str, alpha: int) -> QColor:
     c = QColor(color)
     c.setAlpha(alpha)
@@ -155,110 +328,27 @@ def _enable_pointer_tracking(w: QWidget) -> None:
 
 def paint_surface(w: QWidget, role: str,
                   pointer: tuple[float, float] | None = None) -> None:
-    """在 w 上画一层不透明 Aurora Glass。
+    """在 w 上画一层柔焦 Aurora Glass。
 
-    role: ``"title"`` / ``"controls"`` / ``"side"``。``pointer`` 使用归一化坐标，
-    缺省为左上受光位，因此 TitleBar、ControlsBar 与 Surface 的旧调用保持兼容。
+    role: ``"title"`` / ``"controls"`` / ``"side"``。静态折射与磨砂缓存，
+    指针只绘制窄高光，避免每帧重算整面像素。
     """
     p = QPainter(w)
-    p.setRenderHint(QPainter.Antialiasing, False)
     r = w.rect()
     if role in ("title", "controls"):
-        # 标题栏最后一行留给 QSS 分隔线；控制条占满整个材质矩形。
         body = r.adjusted(0, 0, 0, -1 if role == "title" else 0)
     else:
-        # 第一列留给 QSS 的 border-left。
         body = r.adjusted(1, 0, 0, 0)
     if body.width() <= 0 or body.height() <= 0:
         p.end()
         return
-
-    # 角色只改变中间站的亮度，主轴始终是 GLASS_REFRACTION → GLASS_BOTTOM。
-    g = QLinearGradient(0, body.top(), 0, body.bottom())
-    g.setColorAt(0.0, QColor(theme.GLASS_REFRACTION))
-    g.setColorAt(0.38 if role == "side" else 0.46, QColor(theme.GLASS_TOP))
-    g.setColorAt(1.0, QColor(theme.GLASS_BOTTOM))
-    p.fillRect(body, g)
-
-    # 细噪点与低频 Aurora 正弦带预合成一张瓦片，减少每帧整面 blit。
-    p.drawTiledPixmap(body, _texture_tile())
-
-    # 左上第二光源：偏冷的轮廓光，和指针暖白高光分开。
-    span = max(body.width(), body.height())
-    rim = QRadialGradient(body.left(), body.top(), span * 0.92)
-    rim.setColorAt(0.0, QColor(220, 235, 255, 82))
-    rim.setColorAt(0.45, QColor(220, 235, 255, 24))
-    rim.setColorAt(1.0, QColor(220, 235, 255, 0))
-    p.fillRect(body, rim)
-
-    # 宽而柔的指针高光：中心保留一小片完整令牌色，向外连续衰减。
-    center = _pointer_point(pointer, body)
-    specular = QRadialGradient(center, span * 0.78)
-    specular.setColorAt(0.0, QColor(theme.GLASS_SPECULAR))
-    specular.setColorAt(0.10, QColor(theme.GLASS_SPECULAR))
-    soft = QColor(theme.GLASS_SPECULAR)
-    soft.setAlpha(150)
-    specular.setColorAt(0.42, soft)
-    specular.setColorAt(1.0, QColor(255, 255, 255, 0))
-    p.fillRect(body, specular)
-
-    # 14px 窄边缘色散：上/左主蓝、下/右辅蓝，边缘处最高约 23% alpha。
-    # 只做确定性的 SourceOver 混色，不位移背景、不降低主体的 alpha=255。
-    dispersion = 14.0
-    top = QLinearGradient(0, body.top(), 0, body.top() + dispersion)
-    top.setColorAt(0.0, _alpha(theme.AURORA_ACCENT, 58))
-    top.setColorAt(1.0, _alpha(theme.AURORA_ACCENT, 0))
-    p.fillRect(QRectF(body.left(), body.top(), body.width(), dispersion), top)
-
-    left_dispersion = QLinearGradient(body.left(), 0, body.left() + dispersion, 0)
-    left_dispersion.setColorAt(0.0, _alpha(theme.AURORA_ACCENT, 58))
-    left_dispersion.setColorAt(1.0, _alpha(theme.AURORA_ACCENT, 0))
-    p.fillRect(QRectF(body.left(), body.top(), dispersion, body.height()), left_dispersion)
-
-    bottom = QLinearGradient(0, body.bottom(), 0, body.bottom() - dispersion)
-    bottom.setColorAt(0.0, _alpha(theme.AURORA_ACCENT_SOFT, 50))
-    bottom.setColorAt(1.0, _alpha(theme.AURORA_ACCENT_SOFT, 0))
-    p.fillRect(QRectF(body.left(), body.bottom() - dispersion,
-                      body.width(), dispersion), bottom)
-
-    right = QLinearGradient(body.right(), 0, body.right() - dispersion, 0)
-    right.setColorAt(0.0, _alpha(theme.AURORA_ACCENT_SOFT, 50))
-    right.setColorAt(1.0, _alpha(theme.AURORA_ACCENT_SOFT, 0))
-    p.fillRect(QRectF(body.right() - dispersion, body.top(),
-                      dispersion, body.height()), right)
-
-    # 14–22px 内缘压暗，给玻璃一点厚度；底部阴影仍画在材质矩形内部。
-    edge = 22 if role == "side" else 18
-    left = QLinearGradient(body.left(), 0, body.left() + edge, 0)
-    left.setColorAt(0.0, QColor(30, 45, 62, 26))
-    left.setColorAt(1.0, QColor(30, 45, 62, 0))
-    p.fillRect(QRectF(body.left(), body.top(), edge, body.height()), left)
-    right = QLinearGradient(body.right(), 0, body.right() - edge, 0)
-    right.setColorAt(0.0, QColor(30, 45, 62, 18))
-    right.setColorAt(1.0, QColor(30, 45, 62, 0))
-    p.fillRect(QRectF(body.right() - edge, body.top(), edge, body.height()), right)
-
-    shadow_h = min(30.0, float(body.height()))
-    shadow = QLinearGradient(0, body.bottom() - shadow_h, 0, body.bottom())
-    shadow_color = QColor(theme.SHADOW)
-    shadow_color.setAlpha(theme.SHADOW_ALPHA + 12)
-    shadow.setColorAt(0.0, _alpha(theme.SHADOW, 0))
-    shadow.setColorAt(1.0, shadow_color)
-    p.fillRect(QRectF(body.left(), body.bottom() - shadow_h,
-                      body.width(), shadow_h), shadow)
-
-    # 1–2px 亮上边缘：最后画，保证不受下方阴影削弱。
-    p.fillRect(QRectF(body.left(), body.top(), body.width(), 1.5),
-               QColor(theme.GLASS_EDGE))
+    p.drawPixmap(body.topLeft(), _glass_pixmap(body.width(), body.height(), role))
+    _paint_specular(p, body, pointer)
     p.end()
 
 
 def paint_card(w: QWidget, pointer: tuple[float, float] | None = None) -> None:
-    """画不透明圆角欢迎卡：玻璃底、指针高光、边缘色散与内阴影。
-
-    卡片外部柔影仍由调用方的 QGraphicsDropShadowEffect 提供；这里画的是卡片
-    自身的内阴影，避免玻璃看起来像一张贴在背景上的平面白底。
-    """
+    """画不透明圆角柔焦玻璃；外部柔影仍由调用方的 QGraphicsDropShadowEffect 提供。"""
     p = QPainter(w)
     p.setRenderHint(QPainter.Antialiasing, True)
     body = w.rect().adjusted(1, 1, -1, -1)
@@ -268,59 +358,10 @@ def paint_card(w: QWidget, pointer: tuple[float, float] | None = None) -> None:
     path = QPainterPath()
     path.addRoundedRect(QRectF(body), 24, 24)
     p.setClipPath(path)
-
-    g = QLinearGradient(body.left(), body.top(), body.left(), body.bottom())
-    g.setColorAt(0.0, QColor(theme.GLASS_REFRACTION))
-    g.setColorAt(0.46, QColor(theme.GLASS_TOP))
-    g.setColorAt(1.0, QColor(theme.GLASS_BOTTOM))
-    p.fillRect(body, g)
-    p.drawTiledPixmap(body, _texture_tile())
-
-    span = max(body.width(), body.height())
-    rim = QRadialGradient(body.left(), body.top(), span * 0.9)
-    rim.setColorAt(0.0, QColor(220, 235, 255, 70))
-    rim.setColorAt(1.0, QColor(220, 235, 255, 0))
-    p.fillRect(body, rim)
-
-    center = _pointer_point(pointer, body)
-    specular = QRadialGradient(center, span * 0.7)
-    specular.setColorAt(0.0, QColor(theme.GLASS_SPECULAR))
-    specular.setColorAt(0.12, QColor(theme.GLASS_SPECULAR))
-    soft = QColor(theme.GLASS_SPECULAR)
-    soft.setAlpha(145)
-    specular.setColorAt(0.46, soft)
-    specular.setColorAt(1.0, QColor(255, 255, 255, 0))
-    p.fillRect(body, specular)
-
-    edge = 12.0
-    for vertical, start, end, color in (
-        (True, body.top(), body.top() + edge, theme.AURORA_ACCENT),
-        (False, body.left(), body.left() + edge, theme.AURORA_ACCENT),
-        (True, body.bottom(), body.bottom() - edge, theme.AURORA_ACCENT_SOFT),
-        (False, body.right(), body.right() - edge, theme.AURORA_ACCENT_SOFT),
-    ):
-        dispersion = (QLinearGradient(body.left(), start, body.left(), end)
-                      if vertical else
-                      QLinearGradient(start, body.top(), end, body.top()))
-        dispersion.setColorAt(0.0, _alpha(color, 48))
-        dispersion.setColorAt(1.0, _alpha(color, 0))
-        p.fillRect(body, dispersion)
-
-    inner = 26.0
-    top_shadow = QLinearGradient(0, body.top(), 0, body.top() + inner)
-    top_shadow.setColorAt(0.0, QColor(30, 45, 62, 24))
-    top_shadow.setColorAt(1.0, QColor(30, 45, 62, 0))
-    p.fillRect(QRectF(body.left(), body.top(), body.width(), inner), top_shadow)
-    bottom_shadow = QLinearGradient(0, body.bottom(), 0, body.bottom() - inner)
-    shadow = QColor(theme.SHADOW)
-    shadow.setAlpha(theme.SHADOW_ALPHA)
-    bottom_shadow.setColorAt(0.0, shadow)
-    bottom_shadow.setColorAt(1.0, _alpha(theme.SHADOW, 0))
-    p.fillRect(QRectF(body.left(), body.bottom() - inner,
-                      body.width(), inner), bottom_shadow)
-
+    p.drawPixmap(body.topLeft(), _glass_pixmap(body.width(), body.height(), "card"))
+    _paint_specular(p, body, pointer)
     p.setClipping(False)
-    p.setPen(QPen(QColor(255, 255, 255, 170), 1))
+    p.setPen(QPen(QColor(255, 255, 255, 120), 1))
     p.drawPath(path)
     p.end()
 

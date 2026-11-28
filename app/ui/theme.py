@@ -103,7 +103,6 @@ SLIDER_FILL = "#3F5F7D"          # Aurora 同色相，对轨道 3.32:1，亮度�
 SLIDER_HANDLE_COLOR = "#343B46"
 SLIDER_HANDLE_HOVER = "#272E37"
 SLIDER_HANDLE_DOWN = "#56616E"
-SLIDER_HANDLE_RIM = "#F8FAFC"     # 浅色中性收边：对已填充轨道 6.38:1，不参与焦点表达
 SWITCH_FILL = "#858D96"          # 中性玻璃轨道：白把手对其 3.36:1，不铺 Aurora 蓝
 SWITCH_FILL_FOCUS = "#7B848D"    # 已勾选焦点只加深中性轨；白把手对其 3.80:1
 PROGRESS_FILL = "#7A8592"        # 导出进度用冷灰，不冒充品牌状态
@@ -116,6 +115,10 @@ GLASS_SPECULAR = "#FFFDF7"        # 指针处的暖白高光核心
 GLASS_EDGE = "#FFFFFF"            # 1–2px 上边缘受光
 GLASS_HIGHLIGHT = "rgba(255, 255, 255, 210)"
 GLASS_BORDER = "rgba(255, 255, 255, 170)"
+GLASS_ENVIRONMENT_MIX = 0.38
+GLASS_FROST_BLUR = 4
+GLASS_REFRACTION_STRENGTH = 0.45
+GLASS_SPECULAR_ALPHA = 28
 HAIRLINE = "rgba(32, 37, 44, 16)"
 FOCUS_FILL = "rgba(255, 255, 255, 140)"
 SHADOW = "#1E293B"
@@ -125,8 +128,7 @@ RADIUS = {"window": 20, "panel": 20, "card": 14, "chip": 10, "pill": 999}
 
 # 滑轨尺寸：稍厚的槽与更清楚的把手更像原生系统控件。
 GROOVE_H = 4
-SLIDER_HANDLE = 16
-SLIDER_HANDLE_RIM_WIDTH = 2
+SLIDER_HANDLE = 14
 
 # 布尔项的开关（轨道的宽高 + 描边）。轨道尺寸必须和 packaging/make_ui_assets.py 里
 # 画把手用的 SW_W/SW_H 同一对数：那两张 PNG 是"整条轨道内容区"的画布，Qt 把 image 缩放
@@ -639,18 +641,17 @@ QProgressBar::chunk {{ background: {PROGRESS_FILL}; border-radius: 2px; }}
 QSlider::groove:horizontal {{ height: {GROOVE_H}px; background: {BORDER}; border-radius: {GROOVE_H // 2}px; }}
 QSlider::sub-page:horizontal {{ background: {SLIDER_FILL}; border-radius: {GROOVE_H // 2}px; }}
 QSlider::handle:horizontal {{
-    width: {SLIDER_HANDLE - 2 * SLIDER_HANDLE_RIM_WIDTH}px;
-    height: {SLIDER_HANDLE - 2 * SLIDER_HANDLE_RIM_WIDTH}px;
+    width: {SLIDER_HANDLE}px;
+    height: {SLIDER_HANDLE}px;
     margin: -{(SLIDER_HANDLE - GROOVE_H) // 2}px 0; border-radius: {SLIDER_HANDLE // 2}px;
-    border: {SLIDER_HANDLE_RIM_WIDTH}px solid {SLIDER_HANDLE_RIM};
     background: {SLIDER_HANDLE_COLOR};
 }}
 QSlider::handle:horizontal:hover {{ background: {SLIDER_HANDLE_HOVER}; }}
 QSlider::handle:horizontal:pressed {{ background: {SLIDER_HANDLE_DOWN}; }}
 QSlider:focus::handle:horizontal {{
-    width: {SLIDER_HANDLE + 2 - 2 * SLIDER_HANDLE_RIM_WIDTH}px;
-    height: {SLIDER_HANDLE + 2 - 2 * SLIDER_HANDLE_RIM_WIDTH}px;
-    margin: -{(SLIDER_HANDLE + 2 - GROOVE_H) // 2}px 0; background: {SLIDER_HANDLE_HOVER};
+    width: {SLIDER_HANDLE + 2}px;
+    height: {SLIDER_HANDLE + 2}px;
+    margin: -{(SLIDER_HANDLE + 2 - GROOVE_H) // 2}px 0;
 }}
 /* 双极滑轨：零点在中间，两侧不铺主色——值为 0 时半根彩色轨道会被读成"已经加了一半"。 */
 QSlider#BipSlider::sub-page:horizontal, QSlider#BipSlider::add-page:horizontal {{ background: transparent; }}

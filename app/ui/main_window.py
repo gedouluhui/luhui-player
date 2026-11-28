@@ -11,7 +11,7 @@ import sys
 import time
 
 from PyQt5.QtCore import QEvent, QPoint, QRectF, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QFontMetrics, QKeySequence, QPainter, QRadialGradient
+from PyQt5.QtGui import QColor, QFontMetrics, QKeySequence, QPainter
 from PyQt5.QtWidgets import (QApplication, QDialog, QFileDialog, QGraphicsDropShadowEffect,
                              QGridLayout, QHBoxLayout, QLabel,
                              QMenu, QPushButton, QShortcut, QSizePolicy,
@@ -2562,27 +2562,8 @@ class _EmptyPage(QWidget):
         return False
 
     def paintEvent(self, ev):
-        """首屏只保留极淡的中性材质光，不让品牌色或装饰图形抢视频区的注意力。"""
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing, True)
-        p.fillRect(self.rect(), QColor(theme.BG))
-        w, h = max(1, self.width()), max(1, self.height())
-
-        haze = QRadialGradient(w * 0.5, h * 0.42, max(w, h) * 0.72)
-        c = QColor(theme.GLASS_TOP)
-        c.setAlpha(150)
-        haze.setColorAt(0.0, c)
-        haze.setColorAt(0.62, QColor(theme.BG))
-        haze.setColorAt(1.0, QColor(theme.GLASS_BOTTOM))
-        p.fillRect(self.rect(), haze)
-
-        cool = QRadialGradient(w * 0.12, h * 0.08, max(w, h) * 0.46)
-        c2 = QColor("#5D6C86")
-        c2.setAlpha(14)
-        cool.setColorAt(0.0, c2)
-        cool.setColorAt(1.0, QColor(0, 0, 0, 0))
-        p.fillRect(self.rect(), cool)
-        p.end()
+        """首屏铺与玻璃内部一致的低饱和极光环境，让折射有真实内容可扭曲。"""
+        material.paint_environment(self)
 
     def set_notice(self, text: str, sticky: bool = False) -> None:
         """把"这一趟为什么没放起来"写在脸上。空串就是收起。
