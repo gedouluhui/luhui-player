@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.wintypes as wt
+import os
 
 from PyQt5.QtCore import QAbstractNativeEventFilter, QCoreApplication, Qt, QTimer
 from PyQt5.QtWidgets import QWidget
@@ -113,6 +114,9 @@ class Chrome(QAbstractNativeEventFilter):
             # 所以进出全屏/最小化之后都要补一次，否则阴影、圆角、贴边快照一起丢。
             win32.add_frame_styles(hwnd)
             win32.dark_caption(hwnd, theme.BG_DEEP, theme.TEXT, theme.BORDER_SOFT)
+        if os.environ.get("LUHUI_GLASS_PROBE") == "1":
+            # Task 1 only: ordinary startup keeps the existing window flags and backdrop untouched.
+            win32.set_system_backdrop(hwnd, True)
 
     # ---------- 原生消息 ----------
     def nativeEventFilter(self, eventType, message):

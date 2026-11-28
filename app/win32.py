@@ -90,8 +90,9 @@ DWMWCP_ROUND = 2
 DWMWCP_ROUNDSMALL = 3
 DWMSBT_NONE = 1
 DWMSBT_AUTO = 2
-DWMSBT_MAINWINDOW = 3  # Mica
-DWMSBT_TRANSIENTWINDOW = 4  # Acrylic
+DWMSBT_MAINWINDOW = 3  # Mica；新版 SDK 将同一枚举值命名为 DWMSBT_ACRYLIC
+DWMSBT_ACRYLIC = 3
+DWMSBT_TRANSIENTWINDOW = 4  # Transient
 DWMSBT_TABBEDWINDOW = 5  # Tabbed
 
 
@@ -133,6 +134,9 @@ user32.MonitorFromWindow.restype = wt.HMONITOR
 user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
 user32.SetWindowLongPtrW.restype = ctypes.c_ssize_t
 dwmapi.DwmSetWindowAttribute.restype = ctypes.c_long
+dwmapi.DwmSetWindowAttribute.argtypes = [wt.HWND, wt.DWORD, ctypes.c_void_p, wt.DWORD]
+dwmapi.DwmIsCompositionEnabled.restype = ctypes.c_long
+dwmapi.DwmIsCompositionEnabled.argtypes = [ctypes.POINTER(wt.BOOL)]
 user32.ReleaseCapture.restype = wt.BOOL
 user32.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
 user32.PostMessageW.restype = wt.BOOL
@@ -201,6 +205,34 @@ def is_topmost(hwnd: int) -> bool:
     return bool(ex & WS_EX_TOPMOST)
 
 
+
+
+def system_backdrop_supported() -> bool:
+    """Windows 11 且 DWM 合成正在运行时，系统背景材质接口才可用。"""
+    if not is_win11():
+        return False
+    try:
+        enabled = wt.BOOL(0)
+        return dwmapi.DwmIsCompositionEnabled(ctypes.byref(enabled)) == 0 and bool(enabled.value)
+    except (AttributeError, OSError):
+        return False
+
+
+def set_system_backdrop(hwnd: int, enabled: bool = True) -> bool:
+    """只设置系统 Acrylic 背景，不改 Qt flags、透明属性或玻璃边距。
+
+    这是 Task 1 的窄探针：不调用会扩展 DWM 合成区域的旧 ``set_acrylic``。
+    真实 mpv 子窗口是否保持可见，必须由 ``tests/probe_dwm_glass.py`` 的像素证据判定。
+    """
+    if not hwnd or not system_backdrop_supported():
+        return False
+    kind = wt.DWORD(DWMSBT_ACRYLIC if enabled else DWMSBT_NONE)
+    try:
+        hr = dwmapi.DwmSetWindowAttribute(wt.HWND(int(hwnd)), DWMWA_SYSTEMBACKDROP_TYPE,
+                                          ctypes.byref(kind), ctypes.sizeof(kind))
+    except (AttributeError, OSError):
+        return False
+    return hr == 0
 
 
 def set_corner_rounded(hwnd: int, round_corners: bool = True) -> None:
