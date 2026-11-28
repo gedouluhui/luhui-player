@@ -17,9 +17,9 @@ from __future__ import annotations
 import math
 import random
 
-from PyQt5.QtCore import QPointF, QRectF, Qt
-from PyQt5.QtGui import (QColor, QImage, QLinearGradient, QPainter, QPixmap,
-                         QRadialGradient)
+from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt
+from PyQt5.QtGui import (QColor, QImage, QLinearGradient, QPainter, QPainterPath,
+                         QPen, QPixmap, QRadialGradient)
 from PyQt5.QtWidgets import QWidget
 
 from . import theme
@@ -97,6 +97,59 @@ def _pointer_point(pointer: tuple[float, float] | None, body: QRectF) -> QPointF
     y = max(0.0, min(1.0, float(y)))
     return QPointF(body.left() + body.width() * x,
                    body.top() + body.height() * y)
+
+
+def _set_local_pointer(w: QWidget, pos: QPointF | QPoint) -> None:
+    """记录归一化局部坐标；零尺寸表面没有可用坐标系。"""
+    width, height = w.width(), w.height()
+    if width <= 0 or height <= 0:
+        pointer = None
+    else:
+        pointer = (max(0.0, min(1.0, pos.x() / width)),
+                   max(0.0, min(1.0, pos.y() / height)))
+    if pointer != getattr(w, "_pointer", None):
+        w._pointer = pointer
+        w.update()
+
+
+def _clear_local_pointer(w: QWidget) -> None:
+    if getattr(w, "_pointer", None) is not None:
+        w._pointer = None
+        w.update()
+
+
+class _PointerTracker(QObject):
+    """观察子控件的移动，不接管它们的事件。
+
+    按钮/滑块会消费自己的鼠标事件；仅在父面上等 Qt 上浮会让高光在控件上停住。
+    这里给后代装观察器并始终返回 False，既覆盖整面，也不改变按钮原有行为。
+    ChildAdded 让侧栏后来插入的面板与行自动纳入追踪。
+    """
+
+    def __init__(self, owner: QWidget):
+        super().__init__(owner)
+        self._owner = owner
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.ChildAdded:
+            child = event.child()
+            if isinstance(child, QWidget):
+                for widget in [child, *child.findChildren(QWidget)]:
+                    widget.installEventFilter(self)
+        elif (event.type() == QEvent.MouseMove
+              and watched is not self._owner and isinstance(watched, QWidget)):
+            # PyQt5 在事件过滤器里对 localPos(QPointF) 调 mapTo 会触发原生
+            # fail-fast；整数 QPoint 路径在同一 Qt 版本上稳定。
+            _set_local_pointer(self._owner, watched.mapTo(self._owner, event.pos()))
+        return False
+
+
+def _enable_pointer_tracking(w: QWidget) -> None:
+    w._pointer: tuple[float, float] | None = None
+    w.setMouseTracking(True)
+    tracker = _PointerTracker(w)
+    w._pointer_tracker = tracker
+    w.installEventFilter(tracker)
 
 
 def paint_surface(w: QWidget, role: str,
@@ -199,6 +252,78 @@ def paint_surface(w: QWidget, role: str,
     p.end()
 
 
+def paint_card(w: QWidget, pointer: tuple[float, float] | None = None) -> None:
+    """画不透明圆角欢迎卡：玻璃底、指针高光、边缘色散与内阴影。
+
+    卡片外部柔影仍由调用方的 QGraphicsDropShadowEffect 提供；这里画的是卡片
+    自身的内阴影，避免玻璃看起来像一张贴在背景上的平面白底。
+    """
+    p = QPainter(w)
+    p.setRenderHint(QPainter.Antialiasing, True)
+    body = w.rect().adjusted(1, 1, -1, -1)
+    if body.width() <= 0 or body.height() <= 0:
+        p.end()
+        return
+    path = QPainterPath()
+    path.addRoundedRect(QRectF(body), 24, 24)
+    p.setClipPath(path)
+
+    g = QLinearGradient(body.left(), body.top(), body.left(), body.bottom())
+    g.setColorAt(0.0, QColor(theme.GLASS_REFRACTION))
+    g.setColorAt(0.46, QColor(theme.GLASS_TOP))
+    g.setColorAt(1.0, QColor(theme.GLASS_BOTTOM))
+    p.fillRect(body, g)
+    p.drawTiledPixmap(body, _texture_tile())
+
+    span = max(body.width(), body.height())
+    rim = QRadialGradient(body.left(), body.top(), span * 0.9)
+    rim.setColorAt(0.0, QColor(220, 235, 255, 70))
+    rim.setColorAt(1.0, QColor(220, 235, 255, 0))
+    p.fillRect(body, rim)
+
+    center = _pointer_point(pointer, body)
+    specular = QRadialGradient(center, span * 0.7)
+    specular.setColorAt(0.0, QColor(theme.GLASS_SPECULAR))
+    specular.setColorAt(0.12, QColor(theme.GLASS_SPECULAR))
+    soft = QColor(theme.GLASS_SPECULAR)
+    soft.setAlpha(145)
+    specular.setColorAt(0.46, soft)
+    specular.setColorAt(1.0, QColor(255, 255, 255, 0))
+    p.fillRect(body, specular)
+
+    edge = 12.0
+    for vertical, start, end, color in (
+        (True, body.top(), body.top() + edge, theme.AURORA_ACCENT),
+        (False, body.left(), body.left() + edge, theme.AURORA_ACCENT),
+        (True, body.bottom(), body.bottom() - edge, theme.AURORA_ACCENT_SOFT),
+        (False, body.right(), body.right() - edge, theme.AURORA_ACCENT_SOFT),
+    ):
+        dispersion = (QLinearGradient(body.left(), start, body.left(), end)
+                      if vertical else
+                      QLinearGradient(start, body.top(), end, body.top()))
+        dispersion.setColorAt(0.0, _alpha(color, 48))
+        dispersion.setColorAt(1.0, _alpha(color, 0))
+        p.fillRect(body, dispersion)
+
+    inner = 26.0
+    top_shadow = QLinearGradient(0, body.top(), 0, body.top() + inner)
+    top_shadow.setColorAt(0.0, QColor(30, 45, 62, 24))
+    top_shadow.setColorAt(1.0, QColor(30, 45, 62, 0))
+    p.fillRect(QRectF(body.left(), body.top(), body.width(), inner), top_shadow)
+    bottom_shadow = QLinearGradient(0, body.bottom(), 0, body.bottom() - inner)
+    shadow = QColor(theme.SHADOW)
+    shadow.setAlpha(theme.SHADOW_ALPHA)
+    bottom_shadow.setColorAt(0.0, shadow)
+    bottom_shadow.setColorAt(1.0, _alpha(theme.SHADOW, 0))
+    p.fillRect(QRectF(body.left(), body.bottom() - inner,
+                      body.width(), inner), bottom_shadow)
+
+    p.setClipping(False)
+    p.setPen(QPen(QColor(255, 255, 255, 170), 1))
+    p.drawPath(path)
+    p.end()
+
+
 class Surface(QWidget):
     """一块自绘材质的普通容器（侧栏用）；其余行为与 QWidget 相同。"""
 
@@ -208,6 +333,15 @@ class Surface(QWidget):
         # 子类默认不画 QSS 背景/边框；侧栏那条左侧发丝线与底色交给样式画，
         # 材质只覆盖它让出的区域（见 paint_surface 的 adjusted）。
         self.setAttribute(Qt.WA_StyledBackground, True)
+        _enable_pointer_tracking(self)
 
     def paintEvent(self, _ev):          # noqa: N802 — Qt 命名
-        paint_surface(self, self._role)
+        paint_surface(self, self._role, self._pointer)
+
+    def mouseMoveEvent(self, ev):       # noqa: N802 — Qt 命名
+        _set_local_pointer(self, ev.localPos())
+        super().mouseMoveEvent(ev)
+
+    def leaveEvent(self, ev):           # noqa: N802 — Qt 命名
+        _clear_local_pointer(self)
+        super().leaveEvent(ev)

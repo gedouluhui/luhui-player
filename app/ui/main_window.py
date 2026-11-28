@@ -2401,6 +2401,19 @@ class MainWindow(QWidget):
             self.add_paths(paths)
 
 
+class _WelcomeCard(QWidget):
+    """首屏玻璃卡；外部柔影由 QGraphicsDropShadowEffect 保留。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._pointer: tuple[float, float] | None = None
+        # 背景与圆角交给材质，避免 QSS 再铺一层平面底并吃掉透明圆角。
+        self.setAttribute(Qt.WA_StyledBackground, False)
+
+    def paintEvent(self, ev):
+        material.paint_card(self, self._pointer)
+
+
 class _EmptyPage(QWidget):
     """空状态页：没有文件时顶替视频容器（容器一隐藏，mpv 子窗口就跟着不见了）。
 
@@ -2419,15 +2432,16 @@ class _EmptyPage(QWidget):
         super().__init__(parent)
         self.setObjectName("EmptyPage")
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        material._enable_pointer_tracking(self)
 
         lay = QVBoxLayout(self)
         lay.setSpacing(0)
         lay.setContentsMargins(48, 36, 48, 36)
         lay.addStretch(1)
 
-        card = QWidget(self)
+        card = _WelcomeCard(self)
+        self._card = card
         card.setObjectName("WelcomeCard")
-        card.setAttribute(Qt.WA_StyledBackground, True)
         card.setFixedWidth(520)
         card.setMinimumHeight(306)
         shadow = QGraphicsDropShadowEffect(card)
@@ -2504,6 +2518,46 @@ class _EmptyPage(QWidget):
         self._notice_timer.setSingleShot(True)
         self._notice_timer.timeout.connect(lambda: self.set_notice(""))
         lay.addStretch(1)
+
+        # 按钮会消费自己的移动事件；额外观察卡片后代，把指针换算到卡片坐标。
+        # 两个观察器都返回 False，不改变按钮/链接原有的鼠标行为。
+        for widget in [card, *card.findChildren(QWidget)]:
+            widget.installEventFilter(self)
+
+    def _track_pointer(self, pos) -> None:
+        material._set_local_pointer(self, pos)
+        card = self._card
+        pointer = None
+        if card.width() > 0 and card.height() > 0:
+            x = (pos.x() - card.x()) / card.width()
+            y = (pos.y() - card.y()) / card.height()
+            if 0.0 <= x <= 1.0 and 0.0 <= y <= 1.0:
+                pointer = (x, y)
+        if pointer != card._pointer:
+            card._pointer = pointer
+            card.update()
+
+    def mouseMoveEvent(self, ev):
+        self._track_pointer(ev.localPos())
+        super().mouseMoveEvent(ev)
+
+    def leaveEvent(self, ev):
+        material._clear_local_pointer(self)
+        if self._card._pointer is not None:
+            self._card._pointer = None
+            self._card.update()
+        super().leaveEvent(ev)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.ChildAdded:
+            child = event.child()
+            if isinstance(child, QWidget):
+                for widget in [child, *child.findChildren(QWidget)]:
+                    widget.installEventFilter(self)
+        elif (event.type() == QEvent.MouseMove and watched is not self
+                and isinstance(watched, QWidget)):
+            self._track_pointer(watched.mapTo(self, event.pos()))
+        return False
 
     def paintEvent(self, ev):
         """首屏只保留极淡的中性材质光，不让品牌色或装饰图形抢视频区的注意力。"""

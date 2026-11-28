@@ -64,6 +64,7 @@ class TitleBar(QWidget):
         # QWidget 子类默认不画 QSS 的背景/边框（WA_StyledBackground 关着），于是
         # #TitleBar 那条 border-bottom 一直没上过屏。材质面要在它上面画，先让样式底图成立。
         self.setAttribute(Qt.WA_StyledBackground, True)
+        material._enable_pointer_tracking(self)
         self.setFixedHeight(M.title_h)     # 先给标准档，末尾 `_fit_height()` 再照实际字号收口
 
         row = QHBoxLayout(self)
@@ -113,7 +114,7 @@ class TitleBar(QWidget):
 
     def paintEvent(self, _ev):          # noqa: N802 — Qt 命名
         # QSS 先铺了一遍 BG_DEEP，这里在它上面加厚度（渐变/噪点/受光/底影）。
-        material.paint_surface(self, "title")
+        material.paint_surface(self, "title", self._pointer)
 
     def _fit_height(self) -> None:
         """高度照里面**文字自己要多高**给，不钉死 `M.title_h`。
@@ -196,6 +197,7 @@ class TitleBar(QWidget):
         super().mousePressEvent(ev)
 
     def mouseMoveEvent(self, ev):
+        material._set_local_pointer(self, ev.localPos())
         if self._drag_armed and (ev.buttons() & Qt.LeftButton) and self._drag_origin is not None:
             if (ev.globalPos() - self._drag_origin).manhattanLength() >= QApplication.startDragDistance():
                 # 越过系统拖动阈值：这一下是"拖"不是"点"。交棒给系统移动循环后本控件
@@ -206,6 +208,10 @@ class TitleBar(QWidget):
                 ev.accept()
                 return
         super().mouseMoveEvent(ev)
+
+    def leaveEvent(self, ev):
+        material._clear_local_pointer(self)
+        super().leaveEvent(ev)
 
     def mouseReleaseEvent(self, ev):
         self._drag_armed = False

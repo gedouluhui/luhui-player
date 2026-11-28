@@ -5,21 +5,34 @@ from __future__ import annotations
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, ROOT)
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QColor
+from PyQt5.QtCore import QEvent, QPointF, QRect, Qt
+from PyQt5.QtGui import QColor, QMouseEvent
 from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QLabel, QLineEdit,
                              QProgressBar, QPushButton, QSlider, QSpinBox, QToolButton, QWidget)
 
 from app import win32
-from app.ui import theme
+from app.ui import material, theme
 from app.ui.main_window import _EmptyPage
 from app.ui.scrubber import Scrubber
+
+
+class RecordingButton(QPushButton):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WA_DontShowOnScreen, True)
+        self.setMouseTracking(True)
+        self.move_count = 0
+
+    def mouseMoveEvent(self, event):
+        self.move_count += 1
+        super().mouseMoveEvent(event)
 
 
 class VisualHierarchyTests(unittest.TestCase):
@@ -30,6 +43,7 @@ class VisualHierarchyTests(unittest.TestCase):
         theme.install(cls.app, theme.ACCENT_DEFAULT)
 
     def _render(self, widget):
+        widget.setAttribute(Qt.WA_DontShowOnScreen, True)
         widget.show()
         self.app.processEvents()
         image = widget.grab().toImage()
@@ -82,6 +96,7 @@ class VisualHierarchyTests(unittest.TestCase):
             for color, _label in theme.ACCENTS:
                 self.app.setStyleSheet(theme.set_accent(color))
                 for widget in widgets:
+                    widget.setAttribute(Qt.WA_DontShowOnScreen, True)
                     widget.setFixedSize(120, 30)
                     widget.show()
                     widget.setFocus()
@@ -126,6 +141,8 @@ class VisualHierarchyTests(unittest.TestCase):
 
     def test_welcome_card_has_a_soft_shadow(self):
         page = _EmptyPage()
+        page.setAttribute(Qt.WA_DontShowOnScreen, True)
+        page.resize(900, 650)
         page.show()
         self.app.processEvents()
         card = page.findChild(QWidget, "WelcomeCard")
@@ -133,11 +150,58 @@ class VisualHierarchyTests(unittest.TestCase):
         self.assertIsNotNone(card.graphicsEffect(), "玻璃卡片缺少柔和阴影")
         page.close()
 
+    def test_welcome_card_tracks_page_pointer_and_uses_glass_material(self):
+        page = _EmptyPage()
+        page.setAttribute(Qt.WA_DontShowOnScreen, True)
+        page.resize(900, 650)
+        page.show()
+        self.app.processEvents()
+        card = page.findChild(QWidget, "WelcomeCard")
+        self.assertTrue(page.testAttribute(Qt.WA_MouseTracking))
+        self.assertIsNone(page._pointer)
+        center = QPointF(card.x() + card.width() / 2, card.y() + card.height() / 2)
+        event = QMouseEvent(QEvent.MouseMove, QPointF(center), QPointF(center),
+                            QPointF(center), Qt.NoButton, Qt.NoButton, Qt.NoModifier)
+        QApplication.sendEvent(page, event)
+        self.assertAlmostEqual(page._pointer[0], center.x() / page.width())
+        self.assertAlmostEqual(page._pointer[1], center.y() / page.height())
+        with patch.object(material, "paint_card", wraps=material.paint_card) as paint:
+            page.update()
+            card.update()
+            self.app.processEvents()
+        paint.assert_any_call(card, (0.5, 0.5))
+        QApplication.sendEvent(page, QEvent(QEvent.Leave))
+        self.assertIsNone(page._pointer)
+        self.assertIsNone(card._pointer)
+        page.close()
+
+    def test_welcome_card_tracks_child_button_without_consuming_move(self):
+        page = _EmptyPage()
+        page.setAttribute(Qt.WA_DontShowOnScreen, True)
+        page.resize(900, 650)
+        page.show()
+        self.app.processEvents()
+        card = page.findChild(QWidget, "WelcomeCard")
+        button = RecordingButton(card)
+        button.setGeometry(QRect(160, 220, 120, 42))
+        button.show()
+        self.app.processEvents()
+        local = QPointF(button.width() / 2, button.height() / 2)
+        event = QMouseEvent(QEvent.MouseMove, local, local, local,
+                            Qt.NoButton, Qt.NoButton, Qt.NoModifier)
+        QApplication.sendEvent(button, event)
+        self.assertEqual(button.move_count, 1, "首屏追踪不得吞掉按钮事件")
+        self.assertEqual(card._pointer,
+                         ((button.x() + local.x()) / card.width(),
+                          (button.y() + local.y()) / card.height()))
+        page.close()
+
     def test_native_caption_follows_light_shell(self):
         self.assertFalse(win32.caption_is_dark(theme.BG_DEEP))
 
     def test_empty_page_feels_like_a_native_media_app(self):
         page = _EmptyPage()
+        page.setAttribute(Qt.WA_DontShowOnScreen, True)
         page.show()
         self.app.processEvents()
         title = page.findChild(QLabel, "HeroTitle")

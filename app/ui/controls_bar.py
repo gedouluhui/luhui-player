@@ -36,6 +36,7 @@ class ControlsBar(QWidget):
         self.cfg = cfg
         self.setObjectName("ControlsBar")
         self.setAttribute(Qt.WA_StyledBackground, True)
+        material._enable_pointer_tracking(self)
         self._fs = False
         self._dragging = False
         self._loop_idx = 0
@@ -195,7 +196,15 @@ class ControlsBar(QWidget):
         theme.on_accent(self._refresh_accent)
 
     def paintEvent(self, _ev):          # noqa: N802 — Qt 命名
-        material.paint_surface(self, "controls")
+        material.paint_surface(self, "controls", self._pointer)
+
+    def mouseMoveEvent(self, ev):       # noqa: N802 — Qt 命名
+        material._set_local_pointer(self, ev.localPos())
+        super().mouseMoveEvent(ev)
+
+    def leaveEvent(self, ev):           # noqa: N802 — Qt 命名
+        material._clear_local_pointer(self)
+        super().leaveEvent(ev)
 
     def _refresh_accent(self) -> None:
         """主色换了：勾选态图标与倍速胶囊的颜色是主色派生值，得当场重画。
