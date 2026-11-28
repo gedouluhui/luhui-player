@@ -5,9 +5,9 @@
 
   · 表面层（BG / BG_RAISE / BG_HOVER / BG_ACTIVE）——近黑、带一点绿灰，靠明度分层；
   · 文字层（TEXT / TEXT_DIM / TEXT_FAINT）——暖象牙白，不是纯白，长时间看不刺眼；
-  · 信号层（ACCENT / PRIMARY_FILL）——**主色只做状态**（选中、进度、开关、当前条目），
-    主操作（打开、确认）用象牙色实心块压深墨字。一块屏幕上同时出现大面积彩色底，
-    是"廉价"最直接的来源；把彩色收成一枚瘦进度条和一两个小点，画面才有呼吸。
+  · 信号层（ACCENT / PRIMARY_FILL）——主色只做小面积状态（主时间轴、当前页签、焦点环、
+    小指示点），主操作（打开、确认）用象牙色实心块压深墨字。参数滑轨、开关和导出进度
+    使用中性层，避免整窗铺满彩色。
 
 三条容易踩的规矩，都在这文件里踩过：
   1. QSS 的注释只认 /* */，写 # 会被当成一个 ID 选择器，解析器从那一行起放弃整张表
@@ -93,11 +93,17 @@ def is_accent(color: str) -> bool:
     return any(str(c).upper() == v.upper() for v, _ in ACCENTS) and QColor(c).isValid()
 
 # 这几份是运行时可变的"同一个主色的三种用途"（set_accent 一次算全），其余令牌是常量
-ACCENT = ACCENT_DEFAULT          # 原色：状态图形件（进度条、滑块、选中下划线、logo）
+ACCENT = ACCENT_DEFAULT          # 原色：主时间轴、当前页签、焦点环与小状态点
 ACCENT_FILL = "#4E705B"          # 当**底色**铺白字用（开关"开"那一档；对比度闸门压深的绿）
 ACCENT_FILL_HOVER = "#567B64"    # 上面那个的悬停档，仍保证白字达标
 ACCENT_FILL_DOWN = "#48694F"     # 按下档：必须比静态档更深，"按下去了"不能靠猜
 ACCENT_TEXT = "#8BC9A3"          # 当**文字/细线**用在深色板上（选中页签、当前曲目）
+
+# 参数控件不与品牌色抢注意力：滑轨、开关和导出进度使用中性层。
+# 品牌绿只留给主时间轴、焦点环、当前页签细线和小状态点。
+SLIDER_FILL = "#737B71"          # 对轨道 3.01:1，可见但安静
+SWITCH_FILL = "#2A302B"          # 开启轨道仍属表面层，不铺绿色
+PROGRESS_FILL = TEXT_DIM          # 导出进度用暖灰，不冒充品牌状态
 
 RADIUS = {"window": 14, "panel": 14, "card": 10, "chip": 8, "pill": 999}
 
@@ -491,7 +497,7 @@ QListWidget, QListView {{ background: transparent; border: none; color: {TEXT}; 
 #ToolBtn {{ background: transparent; border: none; border-radius: {RADIUS['card']}px; color: {TEXT_DIM}; }}
 #ToolBtn:hover {{ background: {BG_HOVER}; color: {TEXT}; }}
 #ToolBtn:pressed {{ background: {BG_ACTIVE}; }}
-#ToolBtn:checked {{ background: {BG_ACTIVE}; color: {ACCENT_TEXT}; }}
+#ToolBtn:checked {{ background: {BG_ACTIVE}; color: {TEXT}; }}
 #ToolBtn:focus {{ border: 1px solid {ACCENT}; }}
 #ToolBtn:disabled {{ color: {TEXT_FAINT}; }}
 /* 主播放键：整条控制条唯一一块象牙色实心。它不是"更大的图标按钮"，是这一行的锚。 */
@@ -575,7 +581,7 @@ QCheckBox, QRadioButton {{ spacing: 8px; color: {TEXT}; }}
 QCheckBox::indicator {{ width: {SWITCH_W}px; height: {SWITCH_H}px;
                        border-radius: {SWITCH_H // 2}px; border: {SWITCH_BORDER}px solid {BORDER};
                        background: {BG_HOVER}; {sw_off} }}
-QCheckBox::indicator:checked {{ background: {ACCENT_FILL}; border: {SWITCH_BORDER}px solid {ACCENT_TEXT};
+QCheckBox::indicator:checked {{ background: {SWITCH_FILL}; border: {SWITCH_BORDER}px solid {ACCENT_TEXT};
                                {sw_on} }}
 QCheckBox::indicator:hover {{ border-color: {TEXT_FAINT}; }}
 QCheckBox:focus::indicator {{ border-color: {ACCENT}; }}
@@ -602,12 +608,11 @@ QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ {chevron_up} width: 10px; height
 QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ {chevron_down} width: 10px; height: 10px; }}
 /* 导出进度条：只要一根 4px 的细轨，不画边框、不画百分比文字。 */
 QProgressBar {{ background: {BG_HOVER}; border: none; border-radius: 2px; text-align: center; }}
-QProgressBar::chunk {{ background: {ACCENT}; border-radius: 2px; }}
+QProgressBar::chunk {{ background: {PROGRESS_FILL}; border-radius: 2px; }}
 /* 横向把手的实际高度 = groove 高 + 2×|上下 margin|，`height` 对横向把手不生效。
    margin 由 (SLIDER_HANDLE − GROOVE_H)/2 反推，radius 取直径一半。 */
 QSlider::groove:horizontal {{ height: {GROOVE_H}px; background: {BORDER}; border-radius: {GROOVE_H // 2}px; }}
-QSlider:focus::groove:horizontal {{ background: {ACCENT}; }}
-QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: {GROOVE_H // 2}px; }}
+QSlider::sub-page:horizontal {{ background: {SLIDER_FILL}; border-radius: {GROOVE_H // 2}px; }}
 QSlider::handle:horizontal {{
     width: {SLIDER_HANDLE}px; height: {SLIDER_HANDLE}px;
     margin: -{(SLIDER_HANDLE - GROOVE_H) // 2}px 0; border-radius: {SLIDER_HANDLE // 2}px;
@@ -615,6 +620,7 @@ QSlider::handle:horizontal {{
 }}
 QSlider::handle:horizontal:hover {{ background: {PRIMARY_FILL_HOVER}; }}
 QSlider::handle:horizontal:pressed {{ background: {PRIMARY_FILL_DOWN}; }}
+QSlider:focus::handle:horizontal {{ border: 2px solid {ACCENT}; }}
 /* 双极滑轨：零点在中间，两侧不铺主色——值为 0 时半根彩色轨道会被读成"已经加了一半"。 */
 QSlider#BipSlider::sub-page:horizontal, QSlider#BipSlider::add-page:horizontal {{ background: transparent; }}
 QSlider#BipSlider::groove:horizontal {{ height: {GROOVE_H}px; background: {BORDER}; border-radius: {GROOVE_H // 2}px; }}

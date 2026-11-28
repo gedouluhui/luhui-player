@@ -215,7 +215,7 @@ class ControlsBar(QWidget):
         if btn.objectName() == "BigPlay":
             return theme.PRIMARY_INK
         if btn.isCheckable() and btn.isChecked():
-            return theme.ACCENT_TEXT
+            return theme.TEXT
         return theme.TEXT_DIM
 
     def _hover_color(self, btn: QToolButton) -> str | None:

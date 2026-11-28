@@ -94,7 +94,7 @@ class _PlaylistDelegate(QStyledItemDelegate):
         title = str(idx.data(Qt.DisplayRole) or "")
         tf = QFont(theme.font_ui(13, 600 if current else 400))
         p.setFont(tf)
-        p.setPen(QColor(theme.ACCENT_TEXT if current else theme.TEXT))
+        p.setPen(QColor(theme.TEXT))
         avail = r.width() - 12 - 24 - 8 - right_pad
         fm = QFontMetrics(tf)
         text = fm.elidedText(title, Qt.ElideMiddle, max(10, int(avail)))
@@ -457,9 +457,8 @@ class PlaylistPanel(QWidget):
             item.setData(Qt.UserRole, path)
             cur = bool(it.get("playing") or it.get("current"))
             item.setData(ROLE_CURRENT, cur)
-            # ACCENT_TEXT：当前条目这一行同时是"选中行"（底=BG_ACTIVE），
-            # 主色原色压在这块底上只有 3.7:1，六档里有一档（紫）连 3:1 都勉强。
-            item.setForeground(QColor(theme.ACCENT_TEXT if cur else theme.TEXT))
+            # 当前条目用象牙白正文，品牌绿只保留左侧细条和播放指示。
+            item.setForeground(QColor(theme.TEXT))
             if cur:
                 item.setFont(_bold(item.font()))
             self.list.addItem(item)
@@ -481,7 +480,7 @@ class PlaylistPanel(QWidget):
         if it is None:
             return
         it.setData(ROLE_CURRENT, bool(cur))
-        it.setForeground(QColor(theme.ACCENT_TEXT if cur else theme.TEXT))
+        it.setForeground(QColor(theme.TEXT))
         it.setFont(_bold(it.font()) if cur else _plain(it.font()))
         self.list.viewport().update()
 

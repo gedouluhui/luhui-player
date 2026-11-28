@@ -59,6 +59,7 @@ SUITE = [
     "test_session_recovery.py", # 完整队列/位置会话快照与看门狗恢复
     "test_config_validation.py",# 坏配置回退与诊断
     "test_accessibility.py",   # 键盘焦点/可访问名称/快捷键让路
+    "test_visual_hierarchy.py", # 参数控件中性色与品牌色层级
     "test_process_hardening.py", # 启动回滚/Job 告警/GIF 取消竞态
     "test_hdr_pipeline.py",     # 10-bit 滤镜链与解码错误上报
     "test_queue_workflow.py",  # 最近播放/队列撤销/键盘排序
