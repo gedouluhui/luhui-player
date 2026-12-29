@@ -9,6 +9,7 @@
 <img alt="platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey">
 <img alt="license" src="https://img.shields.io/badge/license-GPL--3.0-blue">
 <img alt="core" src="https://img.shields.io/badge/decoder-mpv-informational">
+<img alt="OpenSSF Scorecard" src="https://api.securityscorecards.dev/projects/github.com/gedouluhui/luhui-player/badge">
 </p>
 
 *A local video player for Windows: mpv does the decoding, a hand-drawn PyQt5 shell does the UI. No network, no DRM, no telemetry.*
