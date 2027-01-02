@@ -28,7 +28,7 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (QCheckBox, QComboBox, QFrame, QHBoxLayout, QPushButton,
                              QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
-from ..engine import tweaks
+from ..engine import shaders, tweaks
 from ..engine.player import MpvPlayer
 from . import scroll_feel
 from .form_rows import (KeyHintLabel, NumRow, add_check, add_choice, align_num_values,
@@ -77,6 +77,7 @@ class TweakPanel(QWidget):
         self._build_video()
         self._build_motion()
         self._build_hdr()
+        self._build_enhance()
         self._build_audio()
         align_num_values(self._rows.values())
         self._form.addStretch(1)
@@ -170,11 +171,39 @@ class TweakPanel(QWidget):
         self._add_choice(box, tweaks.TONE_MAPPING)
         self._add_choice(box, tweaks.GAMUT_MAPPING)
         self._add_choice(box, tweaks.TARGET_PEAK)
+        self._add_choice(box, tweaks.TARGET_COLORSPACE)
+        box.addWidget(mk_hint("HDR 信号直通面向真 HDR 显示器；普通 SDR 屏请保持「自动」或「关闭」。",
+                              self._body))
         box.addWidget(KeyHintLabel(self.cfg, ((("tone_cycle",), "换色调映射档位"),), self._body))
+
+    def _build_enhance(self) -> None:
+        # 不放进 self._choices：self._choices 与 tweaks.CHOICES 有键集合对称差契约（test_ui），
+        # 而 glsl-shaders 是文件列表属性，由 engine/shaders.py 专门按档位表与内核确认。
+        box = self._section("画质增强（GLSL）")
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        row.addWidget(_label("细节增强", self._body))
+        self._shader_combo = QComboBox(self._body)
+        self._shader_combo.setObjectName("ShaderPresetCombo")
+        self._shader_combo.setMinimumContentsLength(14)
+        self._shader_combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self._shader_combo.setFocusPolicy(Qt.NoFocus)
+        for pid, text in shaders.PRESETS:
+            self._shader_combo.addItem(text, pid)
+        self._shader_combo.activated.connect(self._on_shader_preset)
+        row.addWidget(self._shader_combo, 1)
+        box.addLayout(row)
+        box.addWidget(mk_hint("双边引导提细节、不拉亮边光晕；GPU 开销极低，可热切无需重启内核。"
+                              "下拉画的是内核当前回报的 shader 列表。", self._body))
 
     def _build_audio(self) -> None:
         box = self._section("声音")
         self._add_num(box, tweaks.AUDIO_NUM[0])
+        self._add_flag(box, tweaks.AUDIO_EXCLUSIVE)
+        self._add_choice(box, tweaks.AUDIO_SPDIF)
+        box.addWidget(mk_hint("独占输出绕过 Windows 混音器；若当前流未自动重开音频设备，重播一次即生效。"
+                              "源码直通仅在已接 HDMI/光纤功放时使用，开启后音量与均衡由功放处理。",
+                              self._body))
         row = QHBoxLayout()
         row.setSpacing(6)
         row.addWidget(_label("输出设备", self._body))
@@ -221,7 +250,8 @@ class TweakPanel(QWidget):
         老版本里还留过 6 位颜色这种内核不认的写法——照配置画就等于把脏值再发回去。
         """
         v = self.p.prop(item.prop, None)
-        if v is None or (isinstance(v, str) and v == ""):
+        # audio-spdif 关闭时内核回报空串 ""——空串就是有效真值，不能退回 cfg 里的旧码流组合
+        if v is None or (isinstance(v, str) and v == "" and item.prop != "audio-spdif"):
             v = self.cfg.get(item.cfg, item.default)
         return v
 
@@ -234,6 +264,7 @@ class TweakPanel(QWidget):
             self._paint_flag(prop, self._current(tweaks.spec(prop)))
         self._sync_motion_rows()
         self._paint_ab()
+        self._paint_shader_combo()
 
     def page_shown(self) -> None:
         """主窗口切到这一页时调用：补齐需要内核的东西（设备列表）并按真值重画。"""
@@ -332,6 +363,45 @@ class TweakPanel(QWidget):
                 row.show(v)
         self.sig_status.emit("画面已复位")
 
+    def _shader_pid_shown(self) -> Any:
+        # 与 _current 同一铁律：面板画缓存，绝不在重画路径发同步 get（test_gif_wiring 钉住）
+        files = self.p.prop("glsl-shaders", None)
+        if files is not None:
+            return shaders.pid_from_list(files)
+        return str(self.cfg.get("shader_preset", shaders.DEFAULT) or shaders.DEFAULT)
+
+    def _paint_shader_combo(self, files: Any = None) -> None:
+        cb = getattr(self, "_shader_combo", None)
+        if cb is None:
+            return
+        if files is not None:
+            pid = shaders.pid_from_list(files)
+        else:
+            pid = self._shader_pid_shown()
+        cb.blockSignals(True)
+        try:
+            for extra in range(cb.count() - 1, len(shaders.PRESETS) - 1, -1):
+                cb.removeItem(extra)
+            if pid is None:
+                if cb.findData("__external__") < 0:
+                    cb.addItem("自定义/外部 shader 列表", "__external__")
+                cb.setCurrentIndex(cb.findData("__external__"))
+            else:
+                i = cb.findData(pid)
+                cb.setCurrentIndex(i if i >= 0 else 0)
+        finally:
+            cb.blockSignals(False)
+
+    def _on_shader_preset(self, idx: int) -> None:
+        cb = self._shader_combo
+        pid = cb.itemData(idx)
+        if not pid or pid == "__external__":
+            self._paint_shader_combo()
+            return
+        _msg, ok = self.p.apply_shader_preset(str(pid), persist=True)
+        self._paint_shader_combo()
+        self.sig_status.emit(_msg)
+
     def _on_device(self, idx: int) -> None:
         name = self.cb_device.itemData(idx)
         if not name:
@@ -364,6 +434,9 @@ class TweakPanel(QWidget):
     def _on_info(self, info: dict) -> None:
         """订阅缓存里任何一项变了就只重画那一项（不发请求、不整页重排）。"""
         for key, val in (info or {}).items():
+            if key == "glsl-shaders":
+                self._paint_shader_combo(val)
+                continue
             row = self._rows.get(key)
             if row is not None:
                 if row.slider.isSliderDown() or val is None:
@@ -395,7 +468,7 @@ class TweakPanel(QWidget):
         # 普通枚举也要归一：内核把 deinterlace 的 no/yes 回报成 JSON 布尔，
         # 直接 str(False) 会让下拉多出一项「当前 False」。choice_value 把布尔折回
         # yes/no，字符串原样返回，所以这一个是所有枚举的通用 norm。
-        norm = tweaks.norm_color if "color" in prop else tweaks.choice_value
+        norm = tweaks.norm_color if tweaks.is_color_prop(prop) else tweaks.choice_value
         paint_choice(cb, val, norm)
 
     def _paint_device(self, val: Any) -> None:

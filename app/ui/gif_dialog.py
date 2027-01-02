@@ -283,8 +283,9 @@ class GifDialog(AppDialog):
         a, b = st.get("ab") or (None, None)
         self.btn_ab.setEnabled(bool(a is not None and b is not None))
         sub = str(st.get("sub") or "")
-        self.chk_sub.setEnabled(bool(sub))
-        if sub:
+        has_emb = isinstance(st.get("sub_embed"), dict)
+        self.chk_sub.setEnabled(bool(sub or has_emb))
+        if sub or has_emb:
             # 上次烧过字幕就接着烧（这个键由 _persist 写，是"真被读回来"的键，不是摆设）
             self.chk_sub.setChecked(bool(self.cfg.get("gif_include_sub")))
         else:
@@ -320,6 +321,10 @@ class GifDialog(AppDialog):
             out["ab"] = (float(a), float(b))
         except (TypeError, ValueError):
             out["ab"] = (None, None)
+        emb = st.get("sub_embed")
+        if isinstance(emb, dict) and str(emb.get("map") or ""):
+            out["sub_embed"] = {"map": str(emb["map"]),
+                                "label": str(emb.get("label") or "内嵌字幕")}
         if "error" in st:
             out["error"] = st["error"]
         return out
@@ -331,8 +336,12 @@ class GifDialog(AppDialog):
         sub = str(st.get("sub") or "")
         if sub:
             self.lbl_sub.setText(f"字幕：{os.path.basename(sub)}")
+        elif isinstance(st.get("sub_embed"), dict):
+            self.lbl_sub.setText("字幕：内嵌轨 "
+                                 f"{st['sub_embed'].get('label') or ''}（导出时自动解出烧录）")
         elif not self.chk_sub.isEnabled():
-            self.lbl_sub.setText("当前没有外挂字幕文件；内嵌字幕轨烧不进去（要先解成文件才行）")
+            self.lbl_sub.setText("当前没有可烧录的字幕轨（内嵌图形字幕如 PGS 暂不支持烧录；"
+                                 "内嵌文本字幕会自动解出后烧录）")
         else:
             self.lbl_sub.setText("")
         dur = float(st.get("duration") or 0.0)
@@ -361,10 +370,13 @@ class GifDialog(AppDialog):
         f = self.combo_f.currentData()
         start, dur = gif.clamp_range(float(self.spin_start.value()),
                                      float(self.spin_dur.value()), dur_total)
-        return {"video": str(st.get("video") or ""), "start": start, "dur": dur,
-                "width": int(w) if w else gif.DEFAULT_WIDTH,
-                "fps": int(f) if f else gif.DEFAULT_FPS,
-                "sub": str(st.get("sub") or "") if self.chk_sub.isChecked() else ""}
+        out = {"video": str(st.get("video") or ""), "start": start, "dur": dur,
+               "width": int(w) if w else gif.DEFAULT_WIDTH,
+               "fps": int(f) if f else gif.DEFAULT_FPS,
+               "sub": str(st.get("sub") or "") if self.chk_sub.isChecked() else ""}
+        if self.chk_sub.isChecked() and not out["sub"] and isinstance(st.get("sub_embed"), dict):
+            out["sub_embed"] = dict(st["sub_embed"])
+        return out
 
     # ================= 动作 =================
     def _use_pos(self) -> None:
@@ -428,7 +440,7 @@ class GifDialog(AppDialog):
         self.cfg["gif_width"] = sp["width"]
         self.cfg["gif_fps"] = sp["fps"]
         self.cfg["gif_duration"] = sp["dur"]
-        self.cfg["gif_include_sub"] = bool(sp["sub"])
+        self.cfg["gif_include_sub"] = bool(sp.get("sub") or sp.get("sub_embed"))
         self.cfg.save()
 
     # ================= 回流（进度/结果）=================

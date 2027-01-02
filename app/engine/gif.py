@@ -10,10 +10,13 @@
 2. **时间轴只用 ffmpeg 自己报的数**。进度来自 `-progress pipe:1` 的 `out_time_us=`，
    不是"我以为编码到第几帧"。读的是 stdout 的逐行 key=value，stderr 单独进日志文件：
    两个管道都留在内存里读，ffmpeg 报错刷满管道就会把子进程卡死在写日志上。
-3. **字幕只能烧外挂文件**。`subtitles` 滤镜（本机 ffmpeg 实测 `--enable-libass`，
-   `-filters` 里 subtitles/ass/palettegen/paletteuse 四个都在）要的是磁盘上的字幕文件；
-   内嵌轨没解出来就没有文件可指。所以 `sub_file_of()` 只认 track-list 里
-   `selected+external+type=sub` 那一条，其它一律回空串，界面上把选项灰掉并说清为什么。
+3. **烧录统一落盘成临时字幕文件再交 `subtitles` 滤镜**。`subtitles` 滤镜要磁盘文件：
+   - 外挂字幕：`sub_file_of()` 只认 `selected+external+type=sub` 那一条（与既有判据一致）；
+   - 内嵌文本字幕（subrip/ass/mov_text/webvtt 等，2.0.0 起支持）：`embedded_sub_info()` 给出
+     ffmpeg 流映射（优先精确 `ff-index` → `0:<stream_index>`），在 `GifJob` 后台线程里先用
+     `ffmpeg -map <spec> -c:s ass` 解到**独占临时 .ass**（带 `-nostdin`，在途登记 poolkit，
+     取消/关窗可杀），随后走与外挂完全相同的「时间轴 −start 平移 → 写临时文件 → 烧录」，
+     全程无盘符冒号滤镜转义问题。图形字幕（PGS/DVD/DVB）暂不支持烧录，界面照实说明不置灰冒充可用。
 4. **产物要解码一遍才算成**。ffmpeg 退出码 0 + 文件存在 ≠ GIF 能动：滤镜写错时它会
    吐一个单帧文件然后高兴地回 0。`read_gif()` 用 QImageReader 数帧、量宽高，
    帧数由时长与帧率反推，容得下首尾各一帧的边界差。
@@ -188,6 +191,51 @@ def sub_file_of(tracks: Any) -> str:
     return ""
 
 
+_BITMAP_SUB_CODECS = {"hdmv_pgs_subtitle", "pgssub", "dvd_subtitle", "dvbsub",
+                      "dvb_subtitle", "xsub", "pgssubtitle"}
+
+
+def embedded_sub_info(tracks: Any) -> dict[str, Any] | None:
+    """当前选中轨若是**内嵌文本字幕**，返回 ffmpeg 提取映射与显示标签；否则返回 None。
+
+    返回 {"map": "0:<ff-index>"（缺 ff-index 时回退 "0:s:<非外挂序号>"）, "label": ..., "codec": ...}。
+    为什么优先 `ff-index`：本机实测 mpv track-list 的 `ff-index` 就是 0 起算的容器绝对流号
+    （0:v=0、1:a=1、2:s=2 时首条字幕 ff-index=2），ffmpeg `-map 0:<N>` 直接按流号精确选中，
+    不受外挂轨混排影响；图形字幕（PGS 等）libass `subtitles` 滤镜吃不进来，明确返回 None。
+    """
+    if not isinstance(tracks, list):
+        return None
+    for t in tracks:
+        if not isinstance(t, dict):
+            continue
+        if str(t.get("type") or "") != "sub" or not t.get("selected"):
+            continue
+        if t.get("external"):
+            return None
+        codec = str(t.get("codec") or "").lower()
+        if codec in _BITMAP_SUB_CODECS:
+            return None
+        map_spec = ""
+        try:
+            fi = int(t.get("ff-index"))          # type: ignore[arg-type]
+            if fi >= 0:
+                map_spec = f"0:{fi}"
+        except (TypeError, ValueError):
+            map_spec = ""
+        if not map_spec:
+            subs = [x for x in tracks if isinstance(x, dict) and x.get("type") == "sub"
+                    and not x.get("external")]
+            for pos, x in enumerate(subs):
+                if x is t or (t.get("id") is not None and x.get("id") == t.get("id")):
+                    map_spec = f"0:s:{pos}"
+                    break
+        if not map_spec:
+            return None
+        label = str(t.get("title") or t.get("lang") or codec or "内嵌字幕").strip()
+        return {"map": map_spec, "label": label, "codec": codec}
+    return None
+
+
 def out_path(out_dir: str, video: str, start: float, dur: float,
              width: int, fps: int) -> str:
     """产物名：视频名 + 区间 + 规格，再撞车就 #1 #2 …。绝不覆盖已有文件。"""
@@ -344,6 +392,7 @@ class GifJob(QRunnable):
     def run(self) -> None:                    # 线程池线程里跑，绝不碰 Qt 对象
         log = self.out + ".log"
         tmp_sub = ""
+        tmp_extract = ""
         sig = self.sig                        # 入口取一次本地引用，见 app/engine/poolkit.py
         poolkit.pin(self)
         try:
@@ -354,10 +403,47 @@ class GifJob(QRunnable):
                 self._finish(False, "已取消", keep=False)
                 return
             sub_src = self.p.get("sub_src") or ""
+            embed_map = str(self.p.get("embed_map") or "")
+            if embed_map and not sub_src:
+                # 后台线程里把内嵌文本字幕整轨解成独占临时 .ass（不写用户目录、不碰用户原字幕）。
+                # stdout 进 DEVNULL、stderr 进日志文件 ⇒ 没有管道满缓冲卡死；self.proc 挂上后
+                # 用户点取消/关窗能立刻杀掉这趟提取。
+                tmp_extract = temp_sub_path(os.path.dirname(self.out), ".ass")
+                ext_cmd = [self.p["exe"], "-hide_banner", "-loglevel", "error", "-nostdin",
+                           "-y", "-i", self.p["video"], "-map", embed_map, "-c:s", "ass", tmp_extract]
+                ext_log = self.out + ".extract.log"
+                ext_rc = -1
+                try:
+                    with open(ext_log, "wb") as elfh:
+                        eproc = poolkit.spawn(self, ext_cmd, cwd=os.path.dirname(self.out),
+                                              stdout=subprocess.DEVNULL, stderr=elfh)
+                        self.proc = eproc
+                        ext_rc = eproc.wait()
+                finally:
+                    try:
+                        os.remove(ext_log)
+                    except OSError:
+                        pass
+                self.proc = None
+                if self.cancelled:
+                    self._finish(False, "已取消", keep=False)
+                    return
+                if ext_rc == 0 and os.path.isfile(tmp_extract) \
+                        and os.path.getsize(tmp_extract) > 0:
+                    sub_src = tmp_extract
+                else:
+                    if tmp_extract and os.path.exists(tmp_extract):
+                        try:
+                            os.remove(tmp_extract)
+                        except OSError:
+                            pass
+                        tmp_extract = ""
+                    self.p["no_sub"] = f"内嵌字幕解出失败（ffmpeg 退出码 {ext_rc}），已改为不烧字幕"
+                    sub_src = ""
             if sub_src:
                 ext = os.path.splitext(sub_src)[1] or ".srt"
                 tmp_sub = temp_sub_path(os.path.dirname(self.out), ext)
-                with open(sub_src, encoding="utf-8", errors="replace") as fh:
+                with open(sub_src, encoding="utf-8-sig", errors="replace") as fh:
                     text = fh.read()
                 shifted = shift_sub_text(text, os.path.splitext(sub_src)[1],
                                          float(self.p.get("delta") or 0.0))
@@ -376,6 +462,10 @@ class GifJob(QRunnable):
                     self.cmd = build_cmd(self.p["exe"], self.p["video"], self.p["start"],
                                          self.p["dur"], self.p["width"], self.p["fps"],
                                          self.out, os.path.basename(tmp_sub))
+            # 字幕提取/平移期间用户点了取消：绝不再起编码进程白烧 CPU
+            if self.cancelled:
+                self._finish(False, "已取消", keep=False)
+                return
             with open(log, "wb") as lfh:
                 # poolkit.spawn 而非裸 Popen：这个孩子进登记册，退出收口时杀得到它。
                 # 实测过（tests/test_gif_real.py --residue）关掉窗口之后 pid 还在、
@@ -421,6 +511,11 @@ class GifJob(QRunnable):
             if tmp_sub:
                 try:
                     os.remove(tmp_sub)
+                except OSError:
+                    pass
+            if tmp_extract:
+                try:
+                    os.remove(tmp_extract)
                 except OSError:
                     pass
             try:
@@ -507,6 +602,37 @@ class GifStore(QObject):
         self._cur = job
         self._total = float(dur)
         self._pool.start(job)          # 就是 globalInstance()，但走 __init__ 登记过的那只手
+        return job.jid, ""
+
+    def start_embedded(self, video: str, start: float, dur: float, out_dir: str,
+                       width: int = DEFAULT_WIDTH, fps: int = DEFAULT_FPS,
+                       sub_map: str = "", sub_delta: bool = True) -> tuple[int, str]:
+        """内嵌文本字幕烧录入口（新方法与 `start` 分开，老调用方/fake 的签名完全不变）。"""
+        if not sub_map or not isinstance(sub_map, str):
+            return 0, "内嵌字幕流号为空，未开始导出"
+        if not os.path.exists(self.exe):
+            return 0, f"没找到 ffmpeg：{self.exe}"
+        if not os.path.exists(video):
+            return 0, "视频文件不存在"
+        if self.busy():
+            return 0, "已经有一个导出在跑了"
+        if poolkit.is_closing():
+            return 0, "窗口正在关闭，导出不启动"
+        start, dur = clamp_range(start, dur, 0.0)
+        if dur < MIN_DURATION:
+            return 0, "区间太短，导不出东西"
+        out = out_path(out_dir, video, start, dur, width, fps)
+        params = {"exe": self.exe, "video": video, "start": start, "dur": dur,
+                  "width": int(width), "fps": int(fps), "out": out,
+                  "sub_src": "", "embed_map": sub_map,
+                  "delta": float(start) if sub_delta else 0.0}
+        job = GifJob(self._next_id, params)
+        self._next_id += 1
+        job.sig.prog.connect(self._on_prog)
+        job.sig.done.connect(self._on_done)
+        self._cur = job
+        self._total = float(dur)
+        self._pool.start(job)
         return job.jid, ""
 
     def _on_prog(self, jid: int, sec: float) -> None:

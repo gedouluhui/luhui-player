@@ -14,8 +14,23 @@
 
 *A local video player for Windows: mpv does the decoding, a hand-drawn PyQt5 shell does the UI. No network, no DRM, no telemetry.*
 
-无边框深色界面、DWM 原生圆角与阴影、硬解 / HDR / 常见容器与编码、外挂字幕、逐帧步进、A-B 循环、
+无边框深色界面、DWM 原生圆角与阴影、硬解 / HDR / 常见容器与编码、外挂与内嵌字幕、逐帧步进、A-B 循环、
 真实画面缩略图、媒体库、断点续播。只播放本地文件：不联网、不抓取片源、不碰 DRM。
+
+**当前版本：2.0.0（2027-01）** —— 商用级交付批次，主要变化：
+- **画质**：HDR 色调映射新增实测可热切的 **BT.2390 / BT.2446a / ST 2094-40 / ST 2094-10**；色域映射补全
+  desaturate / darken / clip；新增「HDR 信号直通」（`target-colorspace-hint` auto/yes/no）；
+  新增原创 GLSL **双边引导细节增强**（自然/清晰两档，热切换零重启，改的是真像素而不是只改开关）。
+- **声音**：新增 **WASAPI 独占音频输出** 与 **HDMI/光纤源码直通**（AC-3/E-AC3/DTS/TrueHD/DTS-HD 四档）。
+- **GIF 工坊**：支持烧录 **内嵌文本字幕轨**（自动后台解出 .ass + 时间轴平移，与烧外挂字幕同一条已验证管线）；
+  图形字幕（PGS/DVD）仍不支持并在界面明说。
+- **可靠性**：修复 `.m3u/.m3u8` 被 `is_media_file` 抢先当单文件返回导致展开代码成死代码的 bug，并新增 `.pls` 列表；
+  修复启动 60ms 落位补偿可能把用户刚拖动的窗口拉回旧矩形的竞态；单实例管道设为 `UserAccessOption`（仅同用户可连）。
+- **发行与合规**：新增 `packaging/build_portable.py`（便携目录 + 哈希 + SBOM + 确定性 ZIP）、Inno Setup 6
+  安装脚本与 `build_installer.ps1`（按用户安装、Capabilities 默认应用接入、卸载保留用户数据）；
+  随包附 `licenses/` 全文、`SOURCE.txt` 对应源码与 `SOURCE-STAMP.json` 精确 commit；
+  设置页内置「注册到系统默认应用候选」与打开 Windows 默认应用设置；新增 `tools/audit_commercial_licenses.py`
+  实测许可审计；`THIRD_PARTY_NOTICES.md` 按实测把 mpv/FFmpeg 的 GPLv3 构建如实写明。详见 `docs/commercial-release.md`。
 
 ![LuHui播放器：播放 / 画面面板 / 跳转](docs/images/demo.gif)
 
@@ -69,6 +84,17 @@ python -m PyInstaller packaging/portable.spec --noconfirm
 `ffmpeg.exe`（以及仓库自带的 `packaging\assets\`），缺哪份就报 `缺少打包资源：<路径>`
 并停下——**ffmpeg 在播放时可省，但便携包清单里是必需项**（工坊与缩略图要用它）。
 产物在 `dist\LuHui播放器\`，双击 `LuHui播放器.exe` 即可。
+
+2.0.0 推荐用一条命令产出带校验清单与 SBOM 的发行件（`--zip` 同时出确定性 ZIP）：
+
+```bat
+python packaging\build_portable.py --zip
+packaging\build_installer.ps1 -PythonExe <你的Python>\python.exe -Iscc <Inno Setup 6.5.4>\ISCC.exe
+```
+
+安装器用 **Inno Setup 6.5.4**（经典许可明确允许商业应用；6.7.4 的 ISCC 横幅标 `Non-commercial use only`，
+不应用于商业发布——`build_installer.ps1` 会检测并拒绝）；简中向导文件已随仓库 `packaging\lang\ChineseSimplified.isl`，
+无需另下。
 
 ---
 
@@ -305,6 +331,9 @@ python -m app.doctor --falsify   :: 开发者用：喂已知坏数据，每条�
 一次都没夹过），所以夹紧与取模都由外壳做，界面画的是回读结果，不是"我发出去的值"。
 
 **声音**：音轨切换、音频设备切换、音频延迟微调、音量上限可选到 200%（默认）直至 300%。
+2.0.0 新增 **WASAPI 独占音频输出**（绕过 Windows 混音器，若当前流未自动重开设备则重播一次生效）与
+**源码直通（HDMI/光纤）**四档：AC-3/E-AC3、+DTS、全格式（含 TrueHD/DTS-HD，需 HDMI 功放）；
+源码直通下音量/均衡由功放处理。两项均在真内核 v0.41 上以 `set_property`+`get_property` 实测可读写。
 
 **声音均衡**（侧栏第五页）：31 Hz–16 kHz **十段**每段 −12…+12 dB，另有前置增益 −18…+6 dB，
 六条预设（平坦／人声／低音／明亮／影院／夜间）。三条写在界面上的实测结论：
@@ -331,20 +360,26 @@ python -m app.doctor --falsify   :: 开发者用：喂已知坏数据，每条�
 "跑在哪块卡上"也有实测答案：内核日志里的适配器名与 `nvidia-smi` 首卡同名
 （`NVIDIA GeForce RTX 3070 Ti Laptop GPU`）。缩放预设那三档（fast／balanced／high）本来就算在显卡上
 （`vo=gpu` 下的 `lanczos`／`mitchell`／`ewa_lanczossharp` 一族）。
-**没有做的档位**：迅雷影音那类"AI 超分"——这台机器自带的内核构建里根本没有神经超分那组选项
-（`--list-options` 1274 行里 `--ngu-*`／`ancedx4` 零命中），要做得换内核构建或外挂 shader，见「六、明确不做」。
+**画质增强（GLSL，2.0.0）**：调节页「画质增强（GLSL）」下拉提供「细节增强·自然 / 清晰」两档——原创双边引导
+（bilateral-guided）亮度细节增强着色器随包放在 `packaging/assets/shaders/`，按亮度相似度加权求局部均值，
+跨边缘不参与平均，所以提细节不拉亮边光晕、平坦区不明显放大底噪；走 mpv `change-list glsl-shaders` 热切换，
+界面按内核回报的 `glsl-shaders` 列表反解档位，不靠"我以为开着"。
+**没有做的档位**：迅雷影音那类神经"AI 超分"——这台机器自带内核没有 `--ngu-*`／`ancedx4` 选项
+（`--list-options` 1274 行零命中），要做得换内核构建或外挂第三方神经网络 shader；本版的 GLSL 细节增强不是神经超分，
+也不会冒充。详见「六、明确不做」。
 
 **截图工坊**：`E` 存当前帧（右键菜单另有「截图（含字幕）/ 截图（仅画面）」两档）；`G` 打开工坊窗口做
-**GIF 片段导出**（宽度/帧率/时长/是否烧字幕——字幕只烧**外挂字幕文件**，内嵌轨要先解成文件才行）；
+**GIF 片段导出**（宽度/帧率/时长/是否烧字幕——2.0.0 起**外挂字幕**与**内嵌文本字幕轨**（SRT/ASS/WebVTT 等）都可烧：
+选中内嵌文本轨时后台自动 `ffmpeg -map 0:<ff-index> -c:s ass` 解到独占临时文件并做时间轴平移，再走与外挂相同的
+烧录管线并可随时取消；图形字幕 PGS/DVD 仍不支持，界面会照实说明）；
 `B` 连拍（张数与间隔）。导出走 ffmpeg 且带进度；**关掉窗口就是取消这一趟导出**，不会在后台偷偷写盘。
 工坊是不模态的面板，开着它的时候播放快捷键**照样能按**（空格暂停、`B` 连拍、`←→`  seek 都不用先点一下
 播放器）——键位表会镜像到工坊身上，`Esc`/`Enter` 这三把留给面板自己用。
 
 **媒体库**：添加文件夹后扫描，显示封面、时长、看过的位置（续播进度逐条取）。排序里有
-「最近加入」，那是**文件的修改时间**，不是"最近播放"列表——**「最近播放」这一页本机没做**：
-播放过的路径一直在往配置里的 `recent` 存（还会按规范化路径去重），但界面现在没有任何一处读它
-（普查留档 `tests\out\recent-consumers-1017-0322.txt`：`app\ui\` 里读 `recent` 的 0 行），
-所以别把它当成已有功能（`docs\design.md` §6 第 37(d) 记了这条实测与那句说错了的话）。
+「最近加入」，那是**文件的修改时间**；要看真正播过的片，媒体库页顶部有**「最近播放」范围按钮**：
+按配置里的 `recent` 列表（播放时由 `note_played` 顶到最前、按规范化路径去重）过滤并按最近顺序排列，
+支持在该范围内搜索。旧版 README 曾写「最近播放没做」，与现行代码不符，已按实际实现更正。
 库大到几百上千项时窗口照常回话：搜索框打字不在途中重扫整库（合并输入后再画），封面先铺占位块、
 再一张一片地补上（不在重建那一趟里逐张解码），往里拖一个文件夹也不会把播放列表反复清造。
 网格走模型/视图虚拟化：3000 部片也只画视口里的那几十张，封面回来只重画对应一格——重建在
@@ -565,7 +600,8 @@ GPU 实测 PASS 21／FAIL 0／ENV 0（三档装配串行，反向对照那趟真
 不碰任何扩展名的**默认打开方式**（`UserChoice` 有哈希保护，硬写既不可靠也不该做，
 要设默认请用系统「设置 → 应用 → 默认应用」自己指过来）；不改 hosts；
 不做在线片源抓取、不碰 DRM 内容；不做视频编辑/转码界面（ffmpeg 只用于缩略图与探测）；
-**不做"AI 超分"档位**（迅雷影音那类开关）：不是"内核不支持这个功能名"，而是**这台机器自带的那版内核
+**不做神经「AI 超分」档位**（迅雷影音那类开关）：2.0.0 已提供原创 **GLSL 双边引导细节增强**（见「三、能做什么」），
+但它不是神经网络超分；神经超分没做，不是"内核不支持这个功能名"，而是**这台机器自带的那版内核
 里没有那组选项**（`--list-options` 共 1274 行，`--ngu-*` 与 `ancedx4` 零命中，整包原始输出留在
 `tests\out\mpv-list-options-1017-0306.txt`；`--scale`/`--cscale`
 里的 `ewa_lanczossharp`／`lanczos`／`jinc` 这些**已经在跑的 GPU 侧高质量缩放**是另一回事，设置在
@@ -579,7 +615,11 @@ GPU 实测 PASS 21／FAIL 0／ENV 0（三档装配串行，反向对照那趟真
 ## 七、许可
 
 本项目以 **GNU GPL v3.0** 发布，全文见 `LICENSE`。之所以是 GPLv3：界面层使用 GPL 版本的 PyQt5。
-mpv、FFmpeg、Qt、Noto 字体的许可见 `THIRD_PARTY_NOTICES.md`。
+随包附 `licenses/`（GPL-2.0 / GPL-3.0 / LGPL-2.1 / LGPL-3.0 / MIT / BSD / Apache-2.0 / PSF / OFL / Zlib / ISC）、
+`THIRD_PARTY_NOTICES.md`（按实测写明随包 mpv 与 FFmpeg 为 **GPLv3 构建**）、`SOURCE.txt` 与 `SOURCE-STAMP.json`
+（精确对应源码 commit 与第三方二进制源码归档链接）。商用发行（安装包、代码签名、Inno Setup 6.5.4 许可注意、
+开源收费与闭源授权两条路线）见 **`docs/commercial-release.md`**；一键实测审计：
+`python tools/audit_commercial_licenses.py "dist\LuHui播放器"`（加 `--strict-closed-source` 可做闭源门禁）。
 
 ## 八、反馈
 

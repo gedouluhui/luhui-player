@@ -13,10 +13,11 @@ UI 从它生成控件、引擎按它夹紧与持久化、启动参数由它拼�
       回报仍是 0.0。所以夹紧必须由这张表来做——指望"内核自己会夹到 100"会得到
       "界面动了、画面没动"。范围比内核窄的项同理：sub-scale 我们只开放到 3.0，
       直接发 50 内核是真会收下的。）
-  - tone-mapping 接受：auto clip gamma linear reinhard hable mobius spline
-    （这一版**不**接受 butterlight / st2094 / bt2446a——set 之后回报停在 auto。
-      少测这一步，菜单里就会有一档"点了没反应"。）
-  - gamut-mapping-mode 接受：auto perceptual relative saturation（没有 preserve_hue / trim）
+  - tone-mapping 接受（v0.41.0-1101 `set_property`+`get_property` 实测全部回报一致）：
+    auto clip gamma linear reinhard hable mobius spline bt.2390 bt.2446a st2094-40 st2094-10
+    （butterlight 已在上游移除；bt.2390 / bt.2446a / st2094-40 / st2094-10 均可热切。）
+  - gamut-mapping-mode 接受：auto perceptual relative saturation desaturate darken clip（均可热切）
+  - target-colorspace-hint 接受 auto/yes/no（yes/no 的 get 回报为 JSON 布尔 True/False）
   - sub-align-y 接受：top center bottom（absolute-bottom 被拒）
   - sub-color / sub-back-color 的回报串是 **#AARRGGBB**（透明度在前），
     所以本模块统一把 6 位补成 FF 再发，比对时也比 RGB+AA 而不是比字符串长度。
@@ -133,10 +134,17 @@ SUB_BACK_COLOR = Choice("sub-back-color", "sub_back_color", "#AF000000", "字幕
 TONE_MAPPING = Choice("tone-mapping", "tone_mapping", "auto", "HDR 色调映射",
                       (("auto", "自动"), ("spline", "spline（推荐）"), ("mobius", "mobius"),
                        ("hable", "hable"), ("reinhard", "reinhard"), ("gamma", "gamma"),
-                       ("linear", "linear"), ("clip", "clip（直接截断）")))
+                       ("linear", "linear"), ("clip", "clip（直接截断）"),
+                       ("bt.2390", "BT.2390（HDR10 标准曲线）"),
+                       ("bt.2446a", "BT.2446a（HDR 转 SDR）"),
+                       ("st2094-40", "ST 2094-40（HDR10+ 动态元数据）"),
+                       ("st2094-10", "ST 2094-10（杜比参考映射）")))
 GAMUT_MAPPING = Choice("gamut-mapping-mode", "gamut_mapping", "auto", "色域映射",
                        (("auto", "自动"), ("perceptual", "感知优先"),
-                        ("relative", "相对色彩"), ("saturation", "保留饱和度")))
+                        ("relative", "相对色彩"), ("saturation", "保留饱和度"),
+                        ("desaturate", "去饱和收敛（自然）"),
+                        ("darken", "压暗保色相"),
+                        ("clip", "硬裁剪（最快）")))
 TARGET_PEAK = Choice("target-peak", "target_peak", "auto", "目标峰值亮度",
                      (("auto", "自动（跟随显示器）"), ("100", "100 nit"),
                       ("203", "203 nit"), ("1000", "1000 nit")))
@@ -165,11 +173,27 @@ DEINTERLACE = Choice("deinterlace", "deinterlace", "auto", "去隔行",
                      (("no", "关闭"), ("auto", "自动（只处理隔行片源）"),
                       ("yes", "强制去隔行")))
 
+# ---- 2.0.0：HDR 显示器信号直通 + 声音独占/源码直通（均经真内核 set/get 实测） ----
+TARGET_COLORSPACE = Choice("target-colorspace-hint", "target_colorspace_hint", "auto",
+                           "HDR 信号直通",
+                           (("auto", "自动（跟随内核判断）"),
+                            ("yes", "开启（HDR 显示器直通 HDR）"),
+                            ("no", "关闭（映射到当前显示器）")))
+AUDIO_EXCLUSIVE = Flag("audio-exclusive", "audio_exclusive", False,
+                       "WASAPI 独占音频输出")
+AUDIO_SPDIF = Choice("audio-spdif", "audio_spdif", "", "源码直通（HDMI/光纤）",
+                     (("", "关闭（解码为 PCM 输出）"),
+                      ("ac3,eac3", "AC-3 / E-AC3（杜比）"),
+                      ("ac3,eac3,dts", "AC-3 / E-AC3 / DTS"),
+                      ("ac3,eac3,dts,dts-hd,truehd",
+                       "全格式（含 TrueHD / DTS-HD，需 HDMI 功放）")))
+
 NUMS: tuple[Num, ...] = EQ + SUB_NUM + AUDIO_NUM
 CHOICES: tuple[Choice, ...] = (SUB_ALIGN_X, SUB_ALIGN_Y, SUB_COLOR, SUB_BACK_COLOR,
                                TONE_MAPPING, GAMUT_MAPPING, TARGET_PEAK,
-                               MOTION_SYNC, TSCALE, DEINTERLACE)
-FLAGS: tuple[Flag, ...] = SUB_FLAG + (INTERPOLATION,)
+                               MOTION_SYNC, TSCALE, DEINTERLACE,
+                               TARGET_COLORSPACE, AUDIO_SPDIF)
+FLAGS: tuple[Flag, ...] = SUB_FLAG + (INTERPOLATION, AUDIO_EXCLUSIVE)
 
 _BY_PROP: dict[str, Any] = {}
 for _n in NUMS:
@@ -212,9 +236,23 @@ def mpv_value(item: Any, v: Any) -> Any:
         return "yes" if bool(v) else "no"
     if isinstance(item, Num):
         return item.clamp(v)
-    if isinstance(item, Choice) and "color" in item.prop:
-        return norm_color(v)
+    if isinstance(item, Choice):
+        if is_color_prop(item.prop):
+            return norm_color(v)
+        # 枚举白名单收口：配置里被手改过的脏字符串绝不原样塞给内核
+        # （如 audio-spdif 只收列出的码流组合，越表一律回默认档）。
+        want = choice_value(v)
+        for ov, _text in item.options:
+            if choice_value(ov) == want:
+                return ov
+        return item.default
     return v
+
+
+def is_color_prop(prop: str) -> bool:
+    """颜色类属性按**完整属性名**判，绝不能用子串：`target-colorspace-hint` 也含 "color"，
+    子串判断会把 HDR 直通的 yes/no/auto 当颜色归一成 #FFFFFFFF（2.0.0 实测踩过）。"""
+    return str(prop) in ("sub-color", "sub-back-color")
 
 
 def norm_color(s: Any) -> str:
@@ -244,6 +282,10 @@ def same_value(item: Any, want: Any, got: Any) -> bool:
             return False
     if isinstance(item, Choice) and "color" in item.prop:
         return norm_color(want).upper() == norm_color(got).upper()
+    if isinstance(item, Choice) and item.prop == "audio-spdif":
+        got_s = (",".join(str(x) for x in got) if isinstance(got, (list, tuple))
+                 else str(got or ""))
+        return str(want or "") == got_s
     if isinstance(item, Choice):
         # deinterlace 这一族内核回报的是**布尔**（no→False、yes→True），
         # 而 auto 仍是字符串；三态混着来，比对与显示都要先归一。
@@ -264,9 +306,7 @@ def startup_args(cfg) -> list[str]:
     for f in FLAGS:
         out.append(f"--{f.prop}={'yes' if cfg.get(f.cfg, f.default) else 'no'}")
     for c in CHOICES:
-        v = cfg.get(c.cfg, c.default)
-        if "color" in c.prop:
-            v = norm_color(v)
+        v = mpv_value(c, cfg.get(c.cfg, c.default))
         out.append(f"--{c.prop}={v}")
     return out
 

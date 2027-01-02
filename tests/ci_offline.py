@@ -55,6 +55,7 @@ SUITE = [
     "test_ui_polish.py",        # 窄窗控制条与按钮态（offscreen）
     "test_fs_chrome_offline.py",# 全屏 chrome 状态机
     "test_engine_async.py",     # 内核启动排队/失败告知（假内核）
+    "test_commercial_v2.py",    # 2.0.0 商用契约：HDR/独占/直通/GLSL/内嵌字幕/Capabilities/安装器/审计
 ]
 
 # probe：需要真实 mpv / 真 ffmpeg / 真屏幕像素，只在本地按需跑，不进 CI。
@@ -67,6 +68,8 @@ PROBE = [
     "test_shutdown_quiet.py",   # 真 ffmpeg + 4K 样片做在途收口
     "test_instance.py",         # tests/out 里的改前留底对照
     "test_launchers.py",        # 本地生成的启动器/注册表产物
+    "probe_commercial_v2.py",   # 真内核/真 GPU shader/真 ffmpeg 内嵌字幕烧录/4K 推进率（全程静音+窗外）
+    "probe_installer_e2e.py",   # 真机安装器 E2E：装→验→数据保留→卸载清理→回滚既有注册状态
 ]
 
 # 需要固定附加参数的 unit：均衡器在 CI 里没有播放内核，只跑离线判据那半。

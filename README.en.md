@@ -39,8 +39,28 @@ No Electron, no web view, no network, no DRM, no telemetry.
   bilingual second track, 0.1 s delay steps (`J` / `Shift+J`)
 - Picture page (`Ctrl+P`): aspect ratio, crop, rotate, panscan, pan, mirror, sharpen, denoise, deband —
   12 adjustments (6 geometry + 6 enhancement) applied as one filter-chain replacement
-- Media library, single instance (a second double-click hands the file to the running window),
-  crash log, mpv log, screenshot / GIF export
+- Media library (with a real **Recent** scope filter over the played-history list), single instance
+  (a second double-click hands the file to the running window), crash log, mpv log, screenshot / GIF export
+
+### What's new in 2.0.0 (2027-01)
+- **Picture**: hot-switchable modern HDR tone mapping (BT.2390, BT.2446a, ST 2094-40, ST 2094-10),
+  extended gamut mapping (desaturate / darken / clip), HDR signal passthrough
+  (`target-colorspace-hint`), and an original GLSL **bilateral-guided detail enhancement**
+  (Natural / Crisp presets, bundled shaders, runtime `glsl-shaders` swap with kernel read-back).
+- **Audio**: WASAPI exclusive output and HDMI/optical bitstream passthrough
+  (AC-3/E-AC3, +DTS, full incl. TrueHD/DTS-HD), all verified on mpv v0.41 with set/get parity.
+- **GIF export**: burns selected **embedded text subtitle tracks** (auto-extracted to a temp `.ass`
+  in a cancellable background job, same pipeline as external subs); bitmap PGS/DVD subs are honestly
+  reported as unsupported.
+- **Fixes**: `.m3u/.m3u8` are now expanded before `is_media_file` (the old branch was dead code) and
+  `.pls` playlists are supported; the 60 ms startup geometry settle no longer overrides a user move;
+  the single-instance pipe uses `QLocalServer.UserAccessOption`.
+- **Distribution & compliance**: `packaging/build_portable.py` (hash manifest + SBOM + deterministic ZIP),
+  Inno Setup 6.5.4 installer (`build_installer.ps1`) with per-user install, Windows 10/11 Capabilities
+  default-app registration (never touches `UserChoice`), uninstall preserving user `data/` and screenshots;
+  bundled `licenses/`, `SOURCE.txt`, `SOURCE-STAMP.json`; `tools/audit_commercial_licenses.py` and
+  `docs/commercial-release.md`. `THIRD_PARTY_NOTICES.md` now states the measured GPLv3 builds of mpv/FFmpeg.
+
 
 ## Run from source
 
@@ -61,7 +81,13 @@ python -m pip install PyQt5
 python -m app.main
 ```
 
-Build a double-clickable folder (PyInstaller is a separate step):
+Build a verified portable folder (hash manifest + SBOM; add `--zip` for a deterministic archive):
+
+```bat
+python packaging\build_portable.py --zip
+```
+
+Or run PyInstaller directly (PyInstaller is a separate step):
 
 ```bat
 python -m pip install pyinstaller
@@ -119,6 +145,11 @@ Set `LUHUI_DATA` (legacy `GELU_DATA` still honoured) to move the data root.
 - No online sources, no DRM handling, no video editing/transcoding UI (ffmpeg is used for thumbnails and probing only).
 
 ## License
+
+GPL-3.0-only (see `LICENSE`). Bundled `licenses/`, `SOURCE.txt` and `SOURCE-STAMP.json` provide the
+third-party license texts and exact corresponding-source references; see `docs/commercial-release.md`
+for the commercial distribution checklist and `tools/audit_commercial_licenses.py`.
+
 
 **GNU GPL v3.0** — see `LICENSE`; the UI layer uses GPL PyQt5. mpv, FFmpeg, Qt and Noto font licences are in
 `THIRD_PARTY_NOTICES.md`.

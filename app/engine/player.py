@@ -26,7 +26,7 @@ from PyQt5.QtCore import QObject, pyqtSignal
 
 from .. import config as cfgmod
 from .. import win32
-from . import perf, tweaks, transform
+from . import perf, shaders, tweaks, transform
 from . import equalizer
 from .ipc import IpcError, MpvIpc
 
@@ -81,6 +81,8 @@ _OBSERVED = [
     # 与像素，订阅它只会给界面一个会骗人的清单。
     "video-aspect-override", "video-rotate", "keepaspect", "panscan",
     "video-pan-x", "video-pan-y",
+    # 2.0.0：HDR 信号直通、独占/源码直通、GLSL shader 列表（全部低频用户触发项，非每帧推送）
+    "target-colorspace-hint", "audio-exclusive", "audio-spdif", "glsl-shaders",
 ]
 
 
@@ -374,6 +376,9 @@ class MpvPlayer(QObject):
             # 不必先知道分辨率；链为空时 startup_args 不发 --vf——裸 format=yuv420p
             # 会让硬解帧白跑一趟 CPU，实测像素动了 0.01，这钱不该为"没开任何滤镜"付。
             *transform.startup_args(c),
+            # GLSL 画质增强（engine/shaders.py）：白名单档位解析出的随包 .glsl 文件，
+            # 与上面的 vf 滤镜链是不同管线阶段，互不覆盖；关着时不发 --glsl-shaders。
+            *shaders.startup_args(c),
             # 声音均衡器（十段 + 前置）：engine/equalizer.py。链为空时**一条都不发**——
             # 实测 `--af=lavfi=[]`（空图）会让内核 `Audio filter initialized failed!`，
             # 下场不是"这一档没生效"而是整个进程没声音，所以宁可不发。
@@ -843,15 +848,57 @@ class MpvPlayer(QObject):
             self.last_expand_dirs = visited
             self.last_expand_count = len(out)
             return sorted(out, key=lambda p: (os.path.dirname(p).lower(), os.path.basename(p).lower()))
+        # 播放列表必须先于 is_media_file 判：.m3u/.m3u8 也在 MEDIA_EXTS 里，旧顺序把它们
+        # 当成单个媒体文件原样返回，下面这段 _parse_m3u 展开成了永远走不到的死代码。
+        ext_l = os.path.splitext(path)[1].lower()
+        if ext_l in ('.m3u', '.m3u8'):
+            out = self._parse_m3u(path)
+            self.last_expand_count = len(out)
+            return out[:limit]
+        if ext_l == '.pls':
+            out = self._parse_pls(path)
+            self.last_expand_count = len(out)
+            return out[:limit]
         if is_media_file(path):
             self.last_expand_count = 1
             return [path]
-        if os.path.splitext(path)[1].lower() in (".m3u", ".m3u8"):
-            out = self._parse_m3u(path)
-            self.last_expand_count = len(out)
-            return out
         self.last_expand_count = 0
         return []
+
+    def _parse_pls(self, path: str) -> list[str]:
+        """解析 PLS（INI 风格 FileN=路径）为本地存在的媒体文件列表，按编号排序去重。"""
+        lines: list[str] = []
+        for enc in ("utf-8-sig", "gbk", "latin-1"):
+            try:
+                with open(path, "r", encoding=enc) as fh:
+                    lines = fh.read().splitlines()
+                break
+            except (UnicodeDecodeError, OSError):
+                continue
+        base = os.path.dirname(path)
+        numbered: list[tuple[int, str]] = []
+        for line in lines:
+            line = line.strip()
+            if "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k = k.strip().lower()
+            v = v.strip()
+            if not k.startswith("file") or not k[4:].isdigit() or not v:
+                continue
+            full = v if os.path.isabs(v) else os.path.join(base, v)
+            if os.path.isfile(full) and is_media_file(full):
+                numbered.append((int(k[4:]), os.path.abspath(full)))
+        numbered.sort(key=lambda t: t[0])
+        out: list[str] = []
+        seen: set[str] = set()
+        for _idx, full in numbered:
+            key = os.path.normcase(full)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(full)
+        return out
 
     def _parse_m3u(self, path: str) -> list[str]:
         lines: list[str] = []
@@ -1280,6 +1327,10 @@ class MpvPlayer(QObject):
         else:
             self.sig_log.emit(f"{prop} 请求 {want!r} 但内核回报 {actual!r}")
         return actual, ok
+
+    def apply_shader_preset(self, pid: str, persist: bool = True) -> tuple[str, bool]:
+        """GLSL 画质增强档位热切换（engine/shaders.py），界面按确认结果重画。"""
+        return shaders.apply(self, pid, persist=persist)
 
     def nudge_tweak(self, prop: str, delta: float) -> tuple[Any, bool]:
         """在当前值上加减（快捷键用）。起点读内核订阅缓存而不是配置：

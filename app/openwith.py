@@ -174,14 +174,116 @@ def choose_target(frozen: bool, sys_exe: str, launcher: str) -> str:
         f"源码版启动器不在：{path}；先跑 `python packaging/make_launchers.py` 生成它")
 
 
+# Windows 10/11「设置 → 应用 → 默认应用」面板专用 Capabilities 键（不碰 UserChoice）。
+# 只列视频与本地播放列表扩展名，不把 .mp3/.flac 音频格式塞进视频播放器，避免用户把默认音乐也改成它。
+CAP_REG_NAME = "LuHuiPlayer"
+DEFAULT_CAP_EXTS: tuple[str, ...] = (
+    ".3gp", ".asf", ".avi", ".divx", ".f4v", ".flv", ".m2ts", ".m3u", ".m3u8", ".m4v",
+    ".mkv", ".mov", ".mp4", ".mpeg", ".mpg", ".mts", ".mxf", ".ogv", ".pls", ".rm",
+    ".rmvb", ".ts", ".vob", ".webm", ".wmv",
+)
+
+
+def _cap_rel(base: str | None, name: str) -> str:
+    return BS.join((_base(base), "Classes", "Applications", name, "Capabilities"))
+
+
+def plan_capabilities(exe: str, exts: Iterable[str] | None = None,
+                      base: str | None = "Software") -> list[Entry]:
+    """默认应用 Capabilities 纯函数计划：复用 plan() 的 ProgID/Applications/App Paths/OpenWithProgids，
+    再补 Capabilities 值、FileAssociations 与 RegisteredApplications 条目。绝不写 UserChoice。"""
+    exe = os.path.abspath(exe)
+    # OpenWithProgids 也只针对视频/播放列表默认表（不把音频格式带进视频播放器候选）
+    rows = plan(exe, exts=exts if exts is not None else DEFAULT_CAP_EXTS, base=base)
+    root = _base(base)
+    name = os.path.basename(exe)
+    cap_full_rel = BS.join((root, "Classes", "Applications", name, "Capabilities"))
+    cap_rel = cap_full_rel
+    use_exts = _exts(exts if exts is not None else DEFAULT_CAP_EXTS)
+    extra = [
+        Entry(cap_full_rel, "ApplicationName", APP_TITLE),
+        Entry(cap_full_rel, "ApplicationDescription", DESCRIPTION),
+        Entry(BS.join((root, "RegisteredApplications")), CAP_REG_NAME, cap_rel),
+    ]
+    rows.extend(extra)
+    for ext in use_exts:
+        rows.append(Entry(BS.join((cap_full_rel, "FileAssociations")), ext, PROGID))
+    return rows
+
+
+def register_capabilities(exe: str, exts: Iterable[str] | None = None,
+                          base: str | None = "Software", notify: bool = True) -> list[Entry]:
+    exe = os.path.abspath(exe)
+    if not os.path.isfile(exe):
+        raise FileNotFoundError(exe)
+    rows = plan_capabilities(exe, exts=exts, base=base)
+    for e in rows:
+        with winreg.CreateKeyEx(HKCU, e.key, 0, winreg.KEY_SET_VALUE) as h:
+            winreg.SetValueEx(h, e.name or "", 0, winreg.REG_SZ, e.value)
+    if notify:
+        _notify_shell()
+    return rows
+
+
+def unregister_capabilities(exe: str, base: str | None = "Software", notify: bool = True) -> int:
+    """只撤 Capabilities 子键与 RegisteredApplications 里我们自己的值名，不动别人的候选与 UserChoice。"""
+    exe = os.path.abspath(exe)
+    root = _base(base)
+    name = os.path.basename(exe)
+    _delete_tree(_cap_rel(root, name))
+    dropped = 0
+    try:
+        with winreg.OpenKey(HKCU, BS.join((root, "RegisteredApplications")), 0,
+                            winreg.KEY_SET_VALUE) as h:
+            winreg.DeleteValue(h, CAP_REG_NAME)
+            dropped += 1
+    except OSError:
+        pass
+    if notify:
+        _notify_shell()
+    return dropped
+
+
+def capabilities_status(exe: str | None = None, base: str | None = "Software") -> dict:
+    exe = os.path.abspath(exe or target_exe())
+    root = _base(base)
+    name = os.path.basename(exe)
+    cap_full_rel = BS.join((root, "Classes", "Applications", name, "Capabilities"))
+    reg_val = _value(BS.join((root, "RegisteredApplications")), CAP_REG_NAME)
+    want_rel = BS.join((root, "Classes", "Applications", name, "Capabilities"))
+    missing = [ext for ext in DEFAULT_CAP_EXTS
+               if _value(BS.join((cap_full_rel, "FileAssociations")), ext) != PROGID]
+    ok = bool(reg_val and _norm_reg(rel=reg_val) == _norm_reg(want_rel) and not missing)
+    return {"ok": ok, "exe": exe, "reg_value": reg_val, "exts": len(DEFAULT_CAP_EXTS),
+            "missing": missing}
+
+
+def _norm_reg(rel: str) -> str:
+    return str(rel or "").strip(BS).lower()
+
+
+def open_default_apps_settings() -> bool:
+    """打开 Windows「设置 → 默认应用」让用户自己勾选（唯一系统允许改默认应用的官方入口）。"""
+    try:
+        os.startfile("ms-settings:defaultapps")  # type: ignore[attr-defined]
+        return True
+    except BaseException:
+        return False
+
+
 def pick_action(argv: Iterable[str]) -> str | None:
+    table = {
+        "--register-openwith": "register",
+        "--unregister-openwith": "unregister",
+        "--openwith-status": "status",
+        "--register-capabilities": "reg_cap",
+        "--unregister-capabilities": "unreg_cap",
+        "--capabilities-status": "cap_status",
+        "--open-default-settings": "open_settings",
+    }
     for arg in argv or ():
-        if arg == "--register-openwith":
-            return "register"
-        if arg == "--unregister-openwith":
-            return "unregister"
-        if arg == "--openwith-status":
-            return "status"
+        if arg in table:
+            return table[arg]
     return None
 
 
@@ -191,8 +293,26 @@ def cli(argv: Iterable[str]) -> int | None:
     if action is None:
         return None
     try:
+        if action == "open_settings":
+            ok_s = open_default_apps_settings()
+            _say("[OK] 已打开 Windows「默认应用」设置页，请在列表里搜 LuHui播放器 后勾选。" if ok_s
+                 else "[FAIL] 没能打开系统设置页，请手动进 设置 → 应用 → 默认应用。")
+            return 0 if ok_s else 1
         exe = target_exe()
-        if action == "register":
+        if action == "reg_cap":
+            rows = register_capabilities(exe)
+            _say(f"[OK] 已注册 Windows 默认应用候选（Capabilities）：{exe}")
+            _say(f"     覆盖 {len(DEFAULT_CAP_EXTS)} 种视频/列表格式；没有触碰默认程序。")
+            _say("     撤销：--unregister-capabilities；去系统设置勾选：--open-default-settings")
+        elif action == "unreg_cap":
+            n = unregister_capabilities(exe)
+            _say(f"[OK] 已撤销 Capabilities 默认应用候选登记（清理 {n} 处值，UserChoice 未动）。")
+        elif action == "cap_status":
+            st = capabilities_status(exe)
+            _say(f"Capabilities RegisteredApplications: {st['reg_value'] or '（未注册）'}")
+            _say(f"格式 {st['exts']} 种；未就位 {len(st['missing'])} 种: {st['missing'][:8]}")
+            return 0 if st["ok"] else 1
+        elif action == "register":
             rows = register(exe)
             n = sum(1 for e in rows if e.name == PROGID)
             _say(f"[OK] 已登记到「打开方式」：{exe}")

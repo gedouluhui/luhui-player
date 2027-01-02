@@ -572,6 +572,17 @@ class MainWindow(QWidget):
         self._schedule_geometry_save()
 
     # ================= 窗口几何记忆（ui/win_geom.py） =================
+    def setGeometry(self, *args):                 # type: ignore[override]
+        # 启动 60ms 落位补偿只用来吸收 WS_THICKFRAME 边框撑大；若这 60ms 内用户拖动、
+        # 外部打开收回或外部代码调用了 setGeometry，必须取消待发补偿，绝不让它覆盖新位置
+        # （本机 offscreen 基线 test_win_geom W2/W3 红因正是补偿计时器把窗口拉回 (0,0,800,600)）。
+        if not getattr(self, "_in_settle_geom", False):
+            timer = getattr(self, "_settle_timer", None)
+            if timer is not None and timer.isActive():
+                timer.stop()
+                self._start_rect = None
+        return super().setGeometry(*args)
+
     def _restore_geometry(self) -> None:
         """按存档摆窗口；首次启动 / 存档坏了就按主屏居中放，绝不留 Windows 的默认位。
 
@@ -611,7 +622,11 @@ class MainWindow(QWidget):
         rect, self._start_rect = self._start_rect, None
         if rect is None or self._fs or self.isMaximized() or not self.isVisible():
             return
-        self.setGeometry(*rect)
+        self._in_settle_geom = True
+        try:
+            self.setGeometry(*rect)
+        finally:
+            self._in_settle_geom = False
 
     def _clamp_visible(self) -> None:
         """把普通态窗口整窗收回可用区（外部打开 / 退出最大化或全屏时调用）。
@@ -1704,11 +1719,17 @@ class MainWindow(QWidget):
         """
         p = self.player
         tracks = p.prop("track-list") or []
-        return {"video": str(p.prop("path") or ""),
-                "pos": _f(p.prop("time-pos")),
-                "duration": _f(p.prop("duration")),
-                "ab": p.ab_range(),
-                "sub": gifmod.sub_file_of(tracks)}
+        sub = gifmod.sub_file_of(tracks)
+        st = {"video": str(p.prop("path") or ""),
+              "pos": _f(p.prop("time-pos")),
+              "duration": _f(p.prop("duration")),
+              "ab": p.ab_range(),
+              "sub": sub}
+        if not sub:
+            emb = gifmod.embedded_sub_info(tracks)
+            if emb:
+                st["sub_embed"] = emb
+        return st
 
     def _open_gif(self) -> None:
         if self.gif_dlg is None:
@@ -1734,6 +1755,21 @@ class MainWindow(QWidget):
         只会让"界面上的数"和"真发出去的数"多一道可能不一致的换算。
         """
         sp = spec if isinstance(spec, dict) else {}
+        emb = sp.get("sub_embed") if isinstance(sp.get("sub_embed"), dict) else None
+        if not str(sp.get("sub") or "") and emb and emb.get("map"):
+            if not hasattr(self.gif, "start_embedded"):
+                if self.gif_dlg is not None:
+                    self.gif_dlg.on_done(0, False, "当前导出器不支持内嵌字幕烧录", "")
+                return
+            _jid, err = self.gif.start_embedded(
+                str(sp.get("video") or ""), _f(sp.get("start")), _f(sp.get("dur")),
+                str(self.cfg["screenshot_dir"]),
+                width=_i(sp.get("width"), gifmod.DEFAULT_WIDTH),
+                fps=_i(sp.get("fps"), gifmod.DEFAULT_FPS),
+                sub_map=str(emb.get("map") or ""))
+            if err and self.gif_dlg is not None:
+                self.gif_dlg.on_done(0, False, err, "")
+            return
         _jid, err = self.gif.start(
             str(sp.get("video") or ""), _f(sp.get("start")), _f(sp.get("dur")),
             str(self.cfg["screenshot_dir"]),

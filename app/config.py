@@ -7,10 +7,11 @@ import sys
 import time
 from typing import Any
 
-from .engine import equalizer, perf, tweaks, transform   # 四张事实表：可调项 / 启动档位 / 画面变换 / 声音均衡
+from .engine import equalizer, perf, shaders, tweaks, transform   # 事实表（含 GLSL shader 档位）：可调项 / 启动档位 / 画面变换 / 声音均衡
 
 APP_TITLE = "LuHui播放器"        # 用户看见的名字：窗口标题、桌面快捷方式、对话框标题
 APP_NAME = "LuHuiPlayer"         # Qt 的 applicationName/organizationName（ASCII，进 QSettings 路径）
+APP_VERSION = "2.0.0"            # 对外产品版本；与 portable_version.txt / installer.iss 同源核对
 BRAND_ID = "luhui"               # ASCII 令牌：管道名 / 截图文件名 / mpv 输入配置 / 测试标记的前缀。
                                  # 目录名仍叫 lumen-player（改它会扯断已建好的快捷方式与工作路径），
                                  # 所以品牌串一律从这三个常量取，别再往代码里撒字面量。
@@ -117,6 +118,7 @@ DEFAULTS.update(transform.defaults())
 # 声音均衡器（十段 + 前置）同理，归 engine/equalizer.py：配置键、夹夹紧的取值范围、
 # 拼成 af 链的形状必须同源，否则"界面能拖到 ±12、内核收到 999"这种错就没有第二个地方能发现。
 DEFAULTS.update(equalizer.defaults())
+DEFAULTS.update(shaders.defaults())
 
 # 旧配置里可能留着 6 位颜色（那时还没做字幕颜色），mpv 要的是 #AARRGGBB。
 # 读进来时就归一，省得每个使用点各自记得补一遍。

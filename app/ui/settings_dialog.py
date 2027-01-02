@@ -22,6 +22,7 @@ from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, QF
                              QSpinBox, QVBoxLayout, QWidget)
 
 from .. import config as cfgmod
+from .. import openwith
 from ..engine import perf
 from . import form_rows, scroll_feel, theme
 from .dialog_shell import AppDialog
@@ -186,6 +187,23 @@ class SettingsDialog(AppDialog):
         self.lbl_note.setObjectName("AppTitle")
         self.lbl_note.setWordWrap(True)
         flow.addWidget(self.lbl_note)
+        arow = QHBoxLayout()
+        arow.setSpacing(6)
+        self.btn_reg_assoc = QPushButton("注册到系统默认应用候选", foot)
+        self.btn_reg_assoc.setObjectName("BtnRegisterCapabilities")
+        self.btn_reg_assoc.setFocusPolicy(Qt.NoFocus)
+        self.btn_reg_assoc.setToolTip(
+            "写入当前用户的「打开方式」与默认应用候选（Capabilities）；不会改你的默认程序，也不写 UserChoice")
+        self.btn_reg_assoc.clicked.connect(self._on_register_assoc)
+        self.btn_open_default_apps = QPushButton("Windows 默认应用设置…", foot)
+        self.btn_open_default_apps.setObjectName("BtnOpenDefaultApps")
+        self.btn_open_default_apps.setFocusPolicy(Qt.NoFocus)
+        self.btn_open_default_apps.setToolTip("打开系统「设置 → 应用 → 默认应用」由你自己勾选默认播放器")
+        self.btn_open_default_apps.clicked.connect(self._on_open_default_apps)
+        arow.addWidget(self.btn_reg_assoc)
+        arow.addWidget(self.btn_open_default_apps)
+        arow.addStretch(1)
+        flow.addLayout(arow)
         row = QHBoxLayout()
         btn_reset = QPushButton("恢复默认档位", foot)
         btn_reset.setFocusPolicy(Qt.NoFocus)
@@ -381,6 +399,21 @@ class SettingsDialog(AppDialog):
         self.lbl_note.setText("")
         self._load_values()
         self._fit_width()     # 重画会往下拉里插"当前 X"那条，内容顶宽可能比上一次大
+
+    def _on_register_assoc(self) -> None:
+        try:
+            openwith.register_capabilities(openwith.target_exe())
+            self.lbl_note.setText("已登记到系统「打开方式」与默认应用候选；没有改动当前默认程序。")
+        except BaseException as exc:            # 槽里绝不外抛（PyQt5 会直接终止进程）
+            self.lbl_note.setText(f"登记失败：{type(exc).__name__}: {exc}")
+
+    def _on_open_default_apps(self) -> None:
+        try:
+            ok = openwith.open_default_apps_settings()
+            self.lbl_note.setText("已打开 Windows「默认应用」设置页。" if ok
+                                  else "没能打开系统设置页，请手动进 设置 → 应用 → 默认应用。")
+        except BaseException as exc:
+            self.lbl_note.setText(f"打开系统设置失败：{type(exc).__name__}: {exc}")
 
     def _reset_perf(self) -> None:
         for key, dflt in perf.DEFAULTS.items():

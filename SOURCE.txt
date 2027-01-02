@@ -1,0 +1,38 @@
+LuHui Player — Corresponding Source & Third-Party Source Access (GPL-3.0)
+=========================================================================
+
+本文件对应 LuHui播放器 2.0.0 便携包与安装包（包含 mpv.exe 与 ffmpeg.exe 的分发产物）。
+
+1. LuHui播放器 完整对应源码（GPL-3.0-only）
+   - 官方仓库：https://github.com/gedouluhui/luhui-player
+   - 本次构建的精确 commit：见同目录 `SOURCE-STAMP.json` 的 `"git_commit"` 字段
+     （它由 `packaging/portable.spec` 在构建时通过 `git rev-parse HEAD` 直接写入）。
+     获取与该二进制逐行对应的源码：
+         git clone https://github.com/gedouluhui/luhui-player.git
+         cd luhui-player
+         git checkout <SOURCE-STAMP.json 里的 git_commit>
+   - 构建说明：README.md「快速开始」与 `docs/commercial-release.md`；打包脚本在 `packaging/`。
+
+2. mpv（GPL-2.0-or-later；随包 mpv.exe 因链接 GPLv3 库整体为 GPL-3.0-or-later）
+   - 精确版本：`v0.41.0-1101-g5d85ba5fb`
+   - 精确 mpv 源码归档（固定 commit，不变链接）：
+       https://github.com/mpv-player/mpv/archive/5d85ba5fb314c34e9b959380265a462b87625c8c.tar.gz
+   - 本机 mpv 子仓库 / 构建树对应上游：https://github.com/mpv-player/mpv
+
+3. FFmpeg（随包 ffmpeg.exe 与 mpv 内置 libav*：实测 `--enable-gpl --enable-version3`，GPL-3.0-or-later）
+   - 精确版本：`N-127213-g2da55bf59`
+   - 精确 FFmpeg 源码归档（固定 commit，不变链接）：
+       https://github.com/FFmpeg/FFmpeg/archive/2da55bf59a68801a8157ab141a487196ce3416a8.tar.gz
+   - 构建脚本与依赖配方（zhongfly/mpv-winbuild 构建体系，mpv 目录内 updater.ps1 实测指向该仓库）：
+       https://github.com/zhongfly/mpv-winbuild
+       https://github.com/zhongfly/mpv-winbuild-cmake
+     构建脚本仓库的构建配置（meson/cmake flags、下载的各依赖版本清单）随上述仓库按构建日期标签获取；
+     mpv 编译参数实测含 `--enable-gpl --enable-version3` 及 libass/freetype/harfbuzz/libx264/libx265 等。
+
+4. Qt 5.15.2 与 PyQt5 5.15.10（GPL-3.0 / LGPL-3.0）
+   - Qt 官方 5.15.2 源码：https://download.qt.io/official_releases/qt/5.15/5.15.2/
+   - PyQt5 5.15.10 sdist：https://pypi.org/project/PyQt5/5.15.10/#files
+   - 许可全文：本目录 `LICENSE`、`licenses/GPL-3.0.txt`、`licenses/LGPL-3.0.txt`、`licenses/LGPL-2.1.txt` 等。
+
+5. Noto Sans SC / Noto Serif SC（SIL OFL 1.1）
+   - 许可全文：`packaging/assets/fonts/OFL.txt` 及 `licenses/OFL-1.1.txt`。

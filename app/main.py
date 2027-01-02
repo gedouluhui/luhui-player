@@ -570,6 +570,9 @@ def listen(handoff: Handoff, key: str | None = None) -> QLocalServer | None:
     """当主实例：留一个本地服务收后续实例递来的路径。"""
     key = key or INSTANCE_KEY
     srv = QLocalServer(None)
+    # 只允许同一 Windows 用户连接单实例管道（默认 Qt 描述符可能给认证用户组开权限）；
+    # 必须在 listen 之前设置才会落进命名管道安全描述符。
+    srv.setSocketOptions(QLocalServer.UserAccessOption)
     if not srv.listen(key):
         # 只有听不上时才去清"上次异常退出留下的死锁"。`QLocalServer.removeServer` 不是纯
         # 文件操作：它会**去连同名管道并要求对面自删**。本机实测（2026-10-16）Windows

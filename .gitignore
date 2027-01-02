@@ -53,4 +53,5 @@ desktop.ini
 
 # 本轮临时构建目录
 dist_new/
+dist_*/
 build_new/
