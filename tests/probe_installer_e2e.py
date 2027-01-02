@@ -84,6 +84,53 @@ def userchoice_snapshot(exts=(".mkv", ".mp4", ".m3u")) -> dict[str, tuple | None
     return snap
 
 
+def snapshot_tree(path: str) -> dict | None:
+    """纯 winreg 递归快照（不调用 reg.exe：本机安全策略禁止起 reg.exe）。
+    返回 {"values": {name: (data, type)}, "subkeys": {name: 子快照}}；键不存在返回 None。"""
+    try:
+        h = winreg.OpenKey(winreg.HKEY_CURRENT_USER, path)
+    except OSError:
+        return None
+    with h:
+        vals: dict[str, tuple] = {}
+        i = 0
+        while True:
+            try:
+                n, v, t = winreg.EnumValue(h, i)
+                vals[n] = (v, t)
+                i += 1
+            except OSError:
+                break
+        subs: dict[str, dict] = {}
+        j = 0
+        while True:
+            try:
+                sub = winreg.EnumKey(h, j)
+                j += 1
+            except OSError:
+                break
+            snap = snapshot_tree(path + "\\" + sub)
+            if snap is not None:
+                subs[sub] = snap
+        return {"values": vals, "subkeys": subs}
+
+
+def write_tree(path: str, snap: dict) -> None:
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as h:
+        for name, (v, t) in snap["values"].items():
+            winreg.SetValueEx(h, name, 0, t, v)
+    for sub, child in snap["subkeys"].items():
+        write_tree(path + "\\" + sub, child)
+
+
+def restore_tree(path: str, snap: dict | None) -> None:
+    """把某个 HKCU 键恢复成快照（None=测试前不存在→删整棵）。"""
+    from app import openwith
+    openwith._delete_tree(path)
+    if snap is not None:
+        write_tree(path, snap)
+
+
 def run(cmd: list[str], timeout: int = 600) -> tuple[int, str]:
     try:
         p = subprocess.run(cmd, capture_output=True, timeout=timeout,
@@ -118,18 +165,15 @@ def main() -> int:
     install_dir = os.path.join(tmp_root, "Install Dir 测试")
     os.makedirs(install_dir, exist_ok=True)
 
-    # ---- 备份既有状态 ----
-    backups: dict[str, str] = {}
-    for label, key in (("progid", k_progid), ("app", k_app), ("paths", k_paths)):
-        if reg_exists(key):
-            f = os.path.join(backup_dir, f"{label}.reg")
-            rc, _ = run(["reg", "export", f"HKCU\\{key}", f, "/y"], timeout=60)
-            if rc == 0 and os.path.isfile(f):
-                backups[key] = f
+    # ---- 备份既有状态（纯 winreg 快照，不调 reg.exe）----
+    backups: dict[str, dict | None] = {
+        k_progid: snapshot_tree(k_progid),
+        k_app: snapshot_tree(k_app),
+        k_paths: snapshot_tree(k_paths),
+        k_regapps: snapshot_tree(k_regapps),
+    }
     pre_ow = {e: (progid in reg_enum_values(f"Software\\Classes\\{e}\\OpenWithProgids"))
               for e in exts}
-    pre_regapp = reg_get(k_regapps, cap)
-    pre_caps = reg_exists(k_app + "\\Capabilities")
     pre_uc = userchoice_snapshot()
 
     try:
@@ -240,14 +284,13 @@ def main() -> int:
               userchoice_snapshot() == pre_uc,
               f"before={pre_uc} after={userchoice_snapshot()}")
     finally:
-        # ---- 8) 把机器恢复到测试前状态 ----
+        # ---- 8) 把机器恢复到测试前状态（纯 winreg）----
         try:
-            for key, f in backups.items():
-                run(["reg", "import", f], timeout=60)
+            for key, snap in backups.items():
+                restore_tree(key, snap)
             for e in exts:
                 key = f"Software\\Classes\\{e}\\OpenWithProgids"
-                want = pre_ow[e]
-                if want:
+                if pre_ow[e]:
                     with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, key, 0,
                                             winreg.KEY_SET_VALUE) as h:
                         winreg.SetValueEx(h, progid, 0, winreg.REG_SZ, "")
@@ -258,30 +301,24 @@ def main() -> int:
                             winreg.DeleteValue(h, progid)
                     except OSError:
                         pass
-            # 如果测试前没有 RegisteredApplications 值而导入/残留存在则清掉
-            if pre_regapp is None:
-                try:
-                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, k_regapps, 0,
-                                        winreg.KEY_SET_VALUE) as h:
-                        winreg.DeleteValue(h, cap)
-                except OSError:
-                    pass
-            elif reg_get(k_regapps, cap) != pre_regapp:
-                with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, k_regapps, 0,
-                                        winreg.KEY_SET_VALUE) as h:
-                    winreg.SetValueEx(h, cap, 0, winreg.REG_SZ, str(pre_regapp[0]))
-            if not pre_caps:
-                try:
-                    openwith._delete_tree(k_app + "\\Capabilities")
-                except Exception:
-                    pass
         except Exception as exc:
             print(f"[WARN] 恢复测试前注册表状态时出错：{type(exc).__name__}: {exc}", flush=True)
-        restored = (reg_exists(k_progid) == bool(backups.get(k_progid))
-                    and reg_get(k_regapps, cap) == pre_regapp
-                    and userchoice_snapshot() == pre_uc)
+        restored = True
+        for key, snap in backups.items():
+            now = snapshot_tree(key)
+            if (snap is None) != (now is None):
+                restored = False
+                break
+            if snap is not None and (snap["values"] != now["values"]
+                                     or set(snap["subkeys"]) != set(now["subkeys"])):
+                restored = False
+                break
+        ow_after = {e: (progid in reg_enum_values(f"Software\\Classes\\{e}\\OpenWithProgids"))
+                    for e in exts}
+        restored = restored and ow_after == pre_ow and userchoice_snapshot() == pre_uc
         check("E11 测试后本机注册状态已恢复到测试前（含既有旧版打开方式登记）", restored,
-              f"regapp={reg_get(k_regapps, cap)} uc={userchoice_snapshot()}")
+              f"ow_same={ow_after == pre_ow} uc_same={userchoice_snapshot() == pre_uc} "
+              f"keys={ {k.split(chr(92))[-1]: snapshot_tree(k) is not None for k in backups} }")
         shutil.rmtree(tmp_root, ignore_errors=True)
 
     print(f"[FINAL] 安装器真机 E2E：{TOTAL - len(FAILS)}/{TOTAL} 通过；红 {len(FAILS)} 条"
