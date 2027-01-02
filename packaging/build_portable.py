@@ -118,10 +118,12 @@ def verify_stage(stage: Path, check_hashes: bool = True) -> list[str]:
         if not (stage / rel).is_file():
             errors.append(f"缺少必需文件：{rel}")
     # 隐私/密钥与运行数据不得混进发行包（运行时后生成的除外：只查打包后即有的 data 目录）
-    if (stage / "data").exists() and any((stage / "data").iterdir()):
+    # 只按「目录里是否有文件」判：空目录可能是冒烟启动运行过一次后由程序自建（data/、截图/），
+    # 发行包里不允许的是**用户文件**混入（SHA256SUMS 同样跳过这两个运行目录）。
+    if (stage / "data").is_dir() and any(x.is_file() for x in (stage / "data").rglob("*")):
         errors.append("包内存在非空 data/ 目录（可能混入用户配置或数据库）")
-    if (stage / "截图").exists():
-        errors.append("包内存在 截图/ 目录（不应随发行包分发）")
+    if (stage / "截图").is_dir() and any(x.is_file() for x in (stage / "截图").rglob("*")):
+        errors.append("包内存在非空的 截图/ 目录（不应随发行包分发）")
     for rel, p in _iter_package_files(stage):
         if p.name.lower() in FORBIDDEN_NAMES or p.suffix.lower() in FORBIDDEN_SUFFIXES:
             if p.name.lower() not in ("cacert.pem",):
